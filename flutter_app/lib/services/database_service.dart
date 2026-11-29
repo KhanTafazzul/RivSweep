@@ -1,0 +1,209 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
+import 'package:csv/csv.dart';
+import 'package:intl/intl.dart';
+
+import '../models/telemetry.dart';
+import '../models/flow_vector.dart';
+
+class DatabaseService {
+  static final DatabaseService instance = DatabaseService._internal();
+  Database? _database;
+
+  DatabaseService._internal();
+
+  Future<void> init() async {
+    if (!kIsWeb) {
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+      }
+    }
+  }
+
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    _database = await _initDatabase();
+    return _database!;
+  }
+
+  Future<Database> _initDatabase() async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final dbPath = p.join(docsDir.path, 'river_boat_logs.db');
+
+    return await openDatabase(
+      dbPath,
+      version: 1,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE telemetry_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            lat REAL NOT NULL,
+            lng REAL NOT NULL,
+            yaw REAL NOT NULL,
+            speed REAL NOT NULL,
+            turbidity REAL NOT NULL,
+            battery_pct REAL NOT NULL,
+            battery_v REAL NOT NULL,
+            driver_temp REAL NOT NULL,
+            mode TEXT NOT NULL,
+            drifting INTEGER NOT NULL,
+            thermal_throttle INTEGER NOT NULL
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE flow_vectors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            start_lat REAL NOT NULL,
+            start_lng REAL NOT NULL,
+            end_lat REAL NOT NULL,
+            end_lng REAL NOT NULL,
+            speed_mps REAL NOT NULL,
+            bearing_deg REAL NOT NULL,
+            timestamp TEXT NOT NULL
+          )
+        ''');
+      },
+    );
+  }
+
+  Future<void> logTelemetry(TelemetryData data) async {
+    try {
+      final db = await database;
+      await db.insert(
+        'telemetry_logs',
+        {
+          'timestamp': data.timestamp.toIso8601String(),
+          'lat': data.lat,
+          'lng': data.lng,
+          'yaw': data.yaw,
+          'speed': data.speed,
+          'turbidity': data.turbidity,
+          'battery_pct': data.batteryPct,
+          'battery_v': data.batteryV,
+          'driver_temp': data.driverTemp,
+          'mode': data.mode,
+          'drifting': data.drifting ? 1 : 0,
+          'thermal_throttle': data.thermalThrottle ? 1 : 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (e) {
+      print('[DB] Error logging telemetry: $e');
+    }
+  }
+
+  Future<void> logFlowVector(FlowVector vector) async {
+    try {
+      final db = await database;
+      await db.insert('flow_vectors', vector.toMap());
+    } catch (e) {
+      print('[DB] Error logging flow vector: $e');
+    }
+  }
+
+  Future<int> getTelemetryCount() async {
+    try {
+      final db = await database;
+      final count = Sqflite.firstIntValue(
+        await db.rawQuery('SELECT COUNT(*) FROM telemetry_logs'),
+      );
+      return count ?? 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  Future<List<FlowVector>> getAllFlowVectors() async {
+    try {
+      final db = await database;
+      final maps = await db.query('flow_vectors', orderBy: 'id DESC');
+      return maps.map((m) => FlowVector.fromMap(m)).toList();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getHeatmapPoints() async {
+    try {
+      final db = await database;
+      return await db.query(
+        'telemetry_logs',
+        columns: ['lat', 'lng', 'turbidity'],
+        where: 'lat != 0.0 AND lng != 0.0',
+        orderBy: 'id DESC',
+        limit: 200,
+      );
+    } catch (e) {
+      return [];
+    }
+  }
+
+  Future<void> clearAllLogs() async {
+    try {
+      final db = await database;
+      await db.delete('telemetry_logs');
+      await db.delete('flow_vectors');
+    } catch (e) {
+      print('[DB] Error clearing logs: $e');
+    }
+  }
+
+  // 1-Click CSV Export generating River_Log_YYYYMMDD_HHMM.csv
+  Future<String> exportCsv() async {
+    final db = await database;
+    final records = await db.query('telemetry_logs', orderBy: 'id ASC');
+
+    final List<List<dynamic>> rows = [
+      [
+        'Timestamp',
+        'Latitude',
+        'Longitude',
+        'Yaw',
+        'Speed',
+        'Turbidity',
+        'BatteryPct',
+        'BatteryV',
+        'DriverTemp',
+        'Mode',
+      ]
+    ];
+
+    for (var r in records) {
+      rows.add([
+        r['timestamp'],
+        r['lat'],
+        r['lng'],
+        r['yaw'],
+        r['speed'],
+        r['turbidity'],
+        r['battery_pct'],
+        r['battery_v'],
+        r['driver_temp'],
+        r['mode'],
+      ]);
+    }
+
+    final csvContent = const ListToCsvConverter().convert(rows);
+
+    Directory? exportDir;
+    if (!kIsWeb && Platform.isAndroid) {
+      exportDir = await getExternalStorageDirectory();
+    }
+    exportDir ??= await getApplicationDocumentsDirectory();
+
+    final dateStr = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
+    final fileName = 'River_Log_$dateStr.csv';
+    final filePath = p.join(exportDir.path, fileName);
+
+    final file = File(filePath);
+    await file.writeAsString(csvContent);
+    return filePath;
+  }
+}

@@ -1,0 +1,23 @@
+# Build outputs and temporary caches
+.pio/
+build/
+**/build/
+.dart_tool/
+**/.dart_tool/
+.gradle/
+**/.gradle/
+
+# Local configuration & credentials
+**/local.properties
+*.log
+
+# Editor & OS files
+.vscode/
+.idea/
+*.iml
+Thumbs.db
+.DS_Store
+
+# Agent runtime files
+.agent/
+.agents/

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
+  <title>RivSweep — Concept B: Catamaran Wedge</title>
+  <!-- Left Pontoon Hull -->
+  <path fill="#000000" d="
+    M 68,36 C 74,36 80,42 82,50 L 98,172 C 100,186 92,200 78,206 L 50,220 C 43,223 36,218 36,210 L 46,62 C 48,47 57,36 68,36 Z
+  "/>
+  <!-- Right Pontoon Hull -->
+  <path fill="#000000" d="
+    M 188,36 C 199,36 208,47 210,62 L 220,210 C 220,218 213,223 206,220 L 178,206 C 164,200 156,186 158,172 L 174,50 C 176,42 182,36 188,36 Z
+  "/>
+  <!-- Central Sweep Chevron 1 (60 deg apex: dy=36, dx=20.78 -> w=21) -->
+  <path fill="#000000" d="
+    M 128,68 L 149,104 C 152,109 148,116 142,116 L 114,116 C 108,116 104,109 107,104 Z
+  "/>
+  <!-- Central Sweep Chevron 2 (60 deg apex: dy=35, dx=20.2 -> w=20) -->
+  <path fill="#000000" d="
+    M 128,124 L 153,167 C 156,172 152,178 146,178 L 110,178 C 104,178 100,172 103,167 Z
+  "/>
+  <!-- Central Sweep Chevron 3 (45 deg apex: dy=32, dx=32) -->
+  <path fill="#000000" d="
+    M 128,180 L 160,212 C 165,217 161,224 154,224 L 102,224 C 95,224 91,217 96,212 Z
+  "/>
+</svg>

@@ -1,0 +1,35 @@
+{
+    "name": "RivSweep GCS",
+    "short_name": "RivSweep GCS",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#101316",
+    "theme_color": "#14171A",
+    "description": "Cross-platform offline-first control and mapping suite for autonomous river-cleaning catamaran.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

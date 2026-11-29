@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
+  <title>RivSweep — Concept 3: Tri-Delta Hydrofoil</title>
+  <!-- Center Triangle: Forward Collector in High-Vis Safety Orange (dy=64, dx=37, 60 deg) -->
+  <path fill="#FF6D00" d="
+    M 128,40 L 165,104 C 169,111 164,120 156,120 L 100,120 C 92,120 87,111 91,104 Z
+  "/>
+  <!-- Left Triangle: Port Pontoon in Dark Olive Green (margins L36) -->
+  <path fill="#3B4D1C" d="
+    M 90,128 L 128,194 C 132,201 127,210 119,210 L 49,210 C 41,210 36,201 40,194 L 78,128 C 81,123 87,123 90,128 Z
+  "/>
+  <!-- Right Triangle: Starboard Pontoon in Deep Slate (margins R36) -->
+  <path fill="#1A2026" d="
+    M 178,128 L 216,194 C 220,201 215,210 207,210 L 137,210 C 129,210 124,201 128,194 L 166,128 C 169,123 175,123 178,128 Z
+  "/>
+</svg>

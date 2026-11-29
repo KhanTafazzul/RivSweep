@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
+  <title>RivSweep — Concept C: Clean Watercourse</title>
+  <!-- Upper Sweeping Current -->
+  <path fill="#000000" d="
+    M 42,128 C 42,76 82,34 134,34 C 172,34 204,56 218,88 C 221,95 216,102 208,102 C 203,102 198,98 196,93 C 185,69 161,54 134,54 C 93,54 62,87 62,128 C 62,135 57,140 50,140 C 44,140 42,135 42,128 Z
+  "/>
+  <!-- Lower Returning Current -->
+  <path fill="#000000" d="
+    M 214,128 C 214,180 174,222 122,222 C 84,222 52,200 38,168 C 35,161 40,154 48,154 C 53,154 58,158 60,163 C 71,187 95,202 122,202 C 163,202 194,169 194,128 C 194,121 199,116 206,116 C 212,116 214,121 214,128 Z
+  "/>
+  <!-- Central River Stream Core (Equilateral Sifting Wedge: height=52, dx=30) -->
+  <path fill="#000000" d="
+    M 128,84 L 158,136 C 162,143 157,152 149,152 L 107,152 C 99,152 94,143 98,136 Z
+    M 128,106 L 110,137 L 146,137 Z
+  " fill-rule="evenodd"/>
+</svg>
