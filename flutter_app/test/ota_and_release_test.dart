@@ -53,8 +53,8 @@ void main() {
     test('Detects available update when remote tag is higher than installed', () {
       final releaseNewer = GithubRelease(
         id: 1,
-        tagName: 'v1.1.0',
-        name: 'v1.1.0',
+        tagName: 'v1.3.0',
+        name: 'v1.3.0',
         body: '',
         publishedAt: DateTime.now(),
         assets: [],
@@ -62,8 +62,8 @@ void main() {
 
       final releaseCurrent = GithubRelease(
         id: 2,
-        tagName: 'v1.0.0',
-        name: 'v1.0.0',
+        tagName: 'v1.2.0',
+        name: 'v1.2.0',
         body: '',
         publishedAt: DateTime.now(),
         assets: [],

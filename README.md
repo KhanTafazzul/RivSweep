@@ -25,6 +25,16 @@
 
 ---
 
+## 🚀 Releases & Downloads
+
+| Version | Release Highlights | GCS Windows App | Android APK | ESP32 Firmware |
+| :--- | :--- | :---: | :---: | :---: |
+| **`v1.2.0`** <br/>*(Latest)* | • 2.0m A* Water-Only River Routing (Theta* line-of-sight pruning, strict $\le 28$ WPs)<br/>• Apple Liquid Glass material (`0x520E131B` obsidian cool base, sigma 26 blur)<br/>• Vector Catamaran marker with live conveyor chevrons & 38° radar cone<br/>• GNU General Public License v3.0 | [Portable Zip](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.2.0/RivSweep-GCS-Windows-Portable-x64.zip)<br/>[Standalone Exe](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.2.0/RivSweep-GCS-Windows.exe) | [Download APK](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.2.0/RivSweep-GCS-Android.apk) | [Factory Merged](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.2.0/rivsweep-esp32-factory.bin)<br/>[OTA Binary](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.2.0/rivsweep-esp32-ota.bin) |
+| **`v1.1.0`** | • AES-256-CBC WebSocket encryption<br/>• Offline SQLite logging with 1-click CSV export<br/>• Operator device laptop/phone GPS tracking<br/>• 100m home safety envelope toggle | [Portable Zip](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.1.0/RivSweep-GCS-Windows-Portable-x64.zip)<br/>[Standalone Exe](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.1.0/RivSweep-GCS-Windows.exe) | [Download APK](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.1.0/RivSweep-GCS-Android.apk) | [Factory Merged](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.1.0/rivsweep-esp32-factory.bin)<br/>[OTA Binary](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.1.0/rivsweep-esp32-ota.bin) |
+| **`v1.0.0`** | • Initial release of autonomous river catamaran & GCS suite<br/>• FreeRTOS dual-core execution, 20kHz motor PWM<br/>• MPU-6050 IMU heading control & failsafe return to home | [Portable Zip](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.0.0/RivSweep-GCS-Windows-Portable-x64.zip)<br/>[Standalone Exe](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.0.0/RivSweep-GCS-Windows.exe) | [Download APK](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.0.0/RivSweep-GCS-Android.apk) | [Factory Merged](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.0.0/rivsweep-esp32-factory.bin)<br/>[OTA Binary](https://github.com/KhanTafazzul/RivSweep/releases/download/v1.0.0/rivsweep-esp32-ota.bin) |
+
+---
+
 ## 1. System Overview & Architecture
 
 RivSweep is a complete, offline-first autonomous river-cleaning catamaran ecosystem designed to operate in challenging waterway environments without requiring cellular coverage or cloud infrastructure. The system utilizes a **Split-Brain Architectural Division** between the ESP32 real-time hardware controller and the cross-platform Flutter Ground Control Station (GCS).

@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -60,16 +61,19 @@ jobs:
           cd flutter_app
           flutter build windows --release
 
-      - name: Package Windows Binary
+      - name: Package Windows Binary & Portable Zip
         shell: pwsh
         run: |
           Copy-Item "flutter_app\build\windows\x64\runner\Release\river_boat_controller.exe" "RivSweep-GCS-Windows.exe"
+          Compress-Archive -Path "flutter_app\build\windows\x64\runner\Release\*" -DestinationPath "RivSweep-GCS-Windows-Portable-x64.zip" -Force
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-binary
-          path: RivSweep-GCS-Windows.exe
+          path: |
+            RivSweep-GCS-Windows.exe
+            RivSweep-GCS-Windows-Portable-x64.zip
 
   build-android:
     name: Build RivSweep GCS Android App
@@ -140,5 +144,6 @@ jobs:
             release_assets/rivsweep-esp32-factory.bin
             release_assets/rivsweep-esp32-ota.bin
             release_assets/RivSweep-GCS-Windows.exe
+            release_assets/RivSweep-GCS-Windows-Portable-x64.zip
             release_assets/RivSweep-GCS-Android.apk
           generate_release_notes: true

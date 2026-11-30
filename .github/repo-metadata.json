@@ -1,0 +1,40 @@
+{
+  "name": "RivSweep",
+  "owner": "KhanTafazzul",
+  "description": "Autonomous River-Cleaning Catamaran (ASV) & Ground Control Station with 2.0m A* Water Routing, Apple Liquid Glass UI, and Dual-Core ESP32 FreeRTOS Firmware.",
+  "homepage": "https://github.com/KhanTafazzul/RivSweep",
+  "license": "GNU General Public License v3.0",
+  "topics": [
+    "autonomous-surface-vessel",
+    "robotics",
+    "flutter",
+    "esp32",
+    "freertos",
+    "river-cleaning",
+    "water-quality",
+    "liquid-glass",
+    "offline-first",
+    "ground-control-station",
+    "pathfinding",
+    "environmental-monitoring",
+    "iot",
+    "clean-tech"
+  ],
+  "releases": [
+    {
+      "tag": "v1.2.0",
+      "name": "RivSweep v1.2.0: Water-Only A* Router, Apple Liquid Glass UI & Vector Markers",
+      "notes": "Introduces 2.0m fine-grid A* water routing with 2.5m riverbank safety margin and Theta* line-of-sight string pulling (straight river stretches use strictly 2 waypoints, eliminating 664-waypoint bloat). Adds Apple Liquid Glass styling (0x520E131B obsidian cool base, sigma 26 blur, prismatic specular rim), vector catamaran craft with animated conveyor chevrons and radar sight-cone, 34x34 Home Dock target pad, and GNU GPLv3 licensing."
+    },
+    {
+      "tag": "v1.1.0",
+      "name": "RivSweep v1.1.0: AES-256-CBC Encrypted Telemetry & Offline SQLite Logging",
+      "notes": "Added AES-256-CBC hardware-accelerated WebSocket encryption over local SoftAP, local SQLite database logging for Windows and Android with 1-click CSV export, operator laptop/phone GPS tracking, and 100m home safety envelope toggle."
+    },
+    {
+      "tag": "v1.0.0",
+      "name": "RivSweep v1.0.0: Initial Autonomous Catamaran ASV & GCS Suite",
+      "notes": "Initial public release featuring dual-core FreeRTOS firmware, 20kHz motor PWM, MPU-6050 IMU heading control, analog turbidity and NTC temperature sensors, automated fail-safe return to home, and cross-platform Flutter control app."
+    }
+  ]
+}
