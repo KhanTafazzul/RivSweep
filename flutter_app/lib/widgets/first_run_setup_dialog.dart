@@ -19,7 +19,7 @@ class FirstRunSetupDialog extends StatefulWidget {
       final dir = await getApplicationSupportDirectory();
       final flagFile = File(p.join(dir.path, 'setup_wizard_completed.flag'));
       if (!flagFile.existsSync()) {
-        if (context.mounted) {
+        if (context.mounted && Navigator.maybeOf(context) != null) {
           showDialog(
             context: context,
             barrierDismissible: true,

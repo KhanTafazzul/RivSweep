@@ -114,7 +114,7 @@ class GithubRelease {
 }
 
 class GithubReleaseService {
-  static const String kGithubOwner = 'Aman9807';
+  static const String kGithubOwner = 'KhanTafazzul';
   static const String kGithubRepo = 'rivsweep';
   static const String kReleasesUrl = 'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/releases';
   static const String kLatestReleaseUrl = 'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/releases/latest';

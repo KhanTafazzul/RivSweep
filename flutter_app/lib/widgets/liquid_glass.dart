@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -126,6 +128,22 @@ class LiquidGlassContainer extends StatelessWidget {
         ];
 
     final effectiveBg = backgroundColor ?? LiquidGlassTheme.glassSurfacePrimary;
+    final bool enableBackdropBlur = !kIsWeb && !Platform.isWindows;
+
+    final Widget glassContent = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: enableBackdropBlur ? effectiveBg : (backgroundColor ?? const Color(0xF2161A20)),
+        borderRadius: borderRadius,
+        border: customBorderColor != null
+            ? Border.all(color: customBorderColor!, width: borderWidth)
+            : Border.all(
+                color: Colors.white.withOpacity(rimOpacity),
+                width: borderWidth,
+              ),
+      ),
+      child: child,
+    );
 
     return Container(
       width: width,
@@ -138,23 +156,12 @@ class LiquidGlassContainer extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         clipBehavior: clipBehavior,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: borderRadius,
-              border: customBorderColor != null
-                  ? Border.all(color: customBorderColor!, width: borderWidth)
-                  : Border.all(
-                      color: Colors.white.withOpacity(rimOpacity),
-                      width: borderWidth,
-                    ),
-            ),
-            child: child,
-          ),
-        ),
+        child: enableBackdropBlur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: glassContent,
+              )
+            : glassContent,
       ),
     );
   }
