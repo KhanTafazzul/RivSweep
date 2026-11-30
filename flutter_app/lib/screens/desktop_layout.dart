@@ -65,7 +65,10 @@ class _DesktopLayoutState extends State<DesktopLayout> {
             child: LiquidGlassContainer(
               borderRadius: BorderRadius.circular(20),
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                child: Row(
                 children: [
                   // Brand Logo Badge + Title
                   Row(
@@ -156,7 +159,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
                   const SizedBox(width: 6),
                   _buildModeBadge(modeText),
 
-                  const Spacer(),
+                  const SizedBox(width: 16),
 
                   // Quick Header Action Pills
                   _buildHeadlightButton(boat),
@@ -184,6 +187,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
               ),
             ),
           ),
+        ),
 
           // 4. Floating Right Glass Control Dock (Inset 12px, Width 390px, Radius 24px)
           Positioned(

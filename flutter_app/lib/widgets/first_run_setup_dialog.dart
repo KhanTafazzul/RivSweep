@@ -22,7 +22,8 @@ class FirstRunSetupDialog extends StatefulWidget {
         if (context.mounted) {
           showDialog(
             context: context,
-            barrierDismissible: false,
+            barrierDismissible: true,
+            barrierColor: Colors.black.withOpacity(0.65),
             builder: (_) => const FirstRunSetupDialog(),
           );
         }
@@ -155,19 +156,16 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
     final size = MediaQuery.of(context).size;
-    final isDesktop = size.width >= 750;
-    final dialogWidth = isDesktop ? 720.0 : (size.width - 32.0).clamp(320.0, 720.0);
-    final dialogHeight = (size.height - (isDesktop ? 80.0 : 40.0)).clamp(480.0, 680.0);
+    // Bounded strictly by available viewport height so it fits any DPI scale (100%, 125%, 150%)
+    final dialogWidth = (size.width - 32.0).clamp(320.0, 700.0);
+    final dialogHeight = (size.height - 32.0).clamp(380.0, 620.0);
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isDesktop ? 60 : 16,
-        vertical: isDesktop ? 40 : 20,
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: LiquidGlassContainer(
         borderRadius: BorderRadius.circular(24),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         customBorderColor: Colors.white.withOpacity(0.18),
         child: SizedBox(
           width: dialogWidth,
@@ -216,7 +214,8 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                   ),
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white70, size: 20),
-                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: 'Skip Setup & Enter App',
+                    onPressed: _markSetupComplete,
                   ),
                 ],
               ),
