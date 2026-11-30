@@ -1,0 +1,144 @@
+name: Release Builds & Assets
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-esp32:
+    name: Build ESP32 Firmware & OTA Assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO Core
+        run: pip install --upgrade platformio
+
+      - name: Build Firmware with PlatformIO
+        run: |
+          cd esp32_firmware
+          pio run
+
+      - name: Upload ESP32 Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-binaries
+          path: |
+            esp32_firmware/.pio/build/esp32dev/rivsweep-esp32-factory.bin
+            esp32_firmware/.pio/build/esp32dev/rivsweep-esp32-ota.bin
+
+  build-windows:
+    name: Build RivSweep GCS Windows App
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd flutter_app
+          flutter pub get
+
+      - name: Build Windows Release
+        run: |
+          cd flutter_app
+          flutter build windows --release
+
+      - name: Package Windows Binary
+        shell: pwsh
+        run: |
+          Copy-Item "flutter_app\build\windows\x64\runner\Release\river_boat_controller.exe" "RivSweep-GCS-Windows.exe"
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-binary
+          path: RivSweep-GCS-Windows.exe
+
+  build-android:
+    name: Build RivSweep GCS Android App
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd flutter_app
+          flutter pub get
+
+      - name: Build Android APK
+        run: |
+          cd flutter_app
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../RivSweep-GCS-Android.apk
+
+      - name: Upload Android Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-binary
+          path: RivSweep-GCS-Android.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-esp32, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download ESP32 Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: esp32-binaries
+          path: release_assets
+
+      - name: Download Windows Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-binary
+          path: release_assets
+
+      - name: Download Android Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-binary
+          path: release_assets
+
+      - name: Create GitHub Release & Upload Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release_assets/rivsweep-esp32-factory.bin
+            release_assets/rivsweep-esp32-ota.bin
+            release_assets/RivSweep-GCS-Windows.exe
+            release_assets/RivSweep-GCS-Android.apk
+          generate_release_notes: true

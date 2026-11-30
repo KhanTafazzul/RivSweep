@@ -1,0 +1,303 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
+
+class GithubReleaseAsset {
+  final String name;
+  final String browserDownloadUrl;
+  final int size;
+
+  const GithubReleaseAsset({
+    required this.name,
+    required this.browserDownloadUrl,
+    required this.size,
+  });
+
+  factory GithubReleaseAsset.fromJson(Map<String, dynamic> json) {
+    return GithubReleaseAsset(
+      name: json['name'] as String? ?? '',
+      browserDownloadUrl: json['browser_download_url'] as String? ?? '',
+      size: (json['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'browser_download_url': browserDownloadUrl,
+    'size': size,
+  };
+}
+
+class GithubRelease {
+  final int id;
+  final String tagName;
+  final String name;
+  final String body;
+  final DateTime publishedAt;
+  final bool isLatest;
+  final List<GithubReleaseAsset> assets;
+
+  const GithubRelease({
+    required this.id,
+    required this.tagName,
+    required this.name,
+    required this.body,
+    required this.publishedAt,
+    this.isLatest = false,
+    required this.assets,
+  });
+
+  String get cleanVersion {
+    if (tagName.startsWith('v') || tagName.startsWith('V')) {
+      return tagName.substring(1).trim();
+    }
+    return tagName.trim();
+  }
+
+  GithubReleaseAsset? get otaAsset {
+    try {
+      return assets.firstWhere((a) => a.name == 'rivsweep-esp32-ota.bin');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get factoryAsset {
+    try {
+      return assets.firstWhere((a) => a.name == 'rivsweep-esp32-factory.bin');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get windowsAppAsset {
+    try {
+      return assets.firstWhere((a) => a.name.toLowerCase().contains('windows') && a.name.endsWith('.exe'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get androidAppAsset {
+    try {
+      return assets.firstWhere((a) => a.name.toLowerCase().contains('android') && a.name.endsWith('.apk'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  factory GithubRelease.fromJson(Map<String, dynamic> json, {bool isLatest = false}) {
+    final rawAssets = json['assets'] as List<dynamic>? ?? [];
+    return GithubRelease(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      tagName: json['tag_name'] as String? ?? 'v1.0.0',
+      name: json['name'] as String? ?? (json['tag_name'] as String? ?? 'Release'),
+      body: json['body'] as String? ?? '',
+      publishedAt: DateTime.tryParse(json['published_at'] as String? ?? '') ?? DateTime.now(),
+      isLatest: isLatest,
+      assets: rawAssets.map((a) => GithubReleaseAsset.fromJson(a as Map<String, dynamic>)).toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'tag_name': tagName,
+    'name': name,
+    'body': body,
+    'published_at': publishedAt.toIso8601String(),
+    'is_latest': isLatest,
+    'assets': assets.map((a) => a.toJson()).toList(),
+  };
+}
+
+class GithubReleaseService {
+  static const String kGithubOwner = 'Aman9807';
+  static const String kGithubRepo = 'rivsweep';
+  static const String kReleasesUrl = 'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/releases';
+  static const String kLatestReleaseUrl = 'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/releases/latest';
+
+  static final GithubReleaseService instance = GithubReleaseService._internal();
+  GithubReleaseService._internal();
+
+  List<GithubRelease> _cachedReleases = [];
+  List<GithubRelease> get releases => List.unmodifiable(_cachedReleases);
+
+  Future<File> _getCacheIndexFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File(p.join(dir.path, 'github_releases_cache.json'));
+  }
+
+  Future<Directory> _getFirmwareCacheDir(String tagName) async {
+    final dir = await getApplicationSupportDirectory();
+    final cleanTag = tagName.replaceAll(RegExp(r'[^\w\.\-]'), '_');
+    final targetDir = Directory(p.join(dir.path, 'firmware_cache', cleanTag));
+    if (!targetDir.existsSync()) {
+      targetDir.createSync(recursive: true);
+    }
+    return targetDir;
+  }
+
+  /// Fetches all published GitHub releases (newest first).
+  /// Falls back to local cached JSON if offline in the field.
+  Future<List<GithubRelease>> fetchReleases({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedReleases.isNotEmpty) {
+      return _cachedReleases;
+    }
+
+    try {
+      final res = await http.get(
+        Uri.parse(kReleasesUrl),
+        headers: {
+          'Accept': 'application/vnd.github.v3+json',
+          'User-Agent': 'RivSweep-GCS-App',
+        },
+      ).timeout(const Duration(seconds: 8));
+
+      if (res.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(res.body) as List<dynamic>;
+        final parsed = <GithubRelease>[];
+        for (int i = 0; i < data.length; i++) {
+          final item = data[i] as Map<String, dynamic>;
+          if (item['draft'] == true) continue;
+          parsed.add(GithubRelease.fromJson(item, isLatest: i == 0));
+        }
+
+        if (parsed.isNotEmpty) {
+          _cachedReleases = parsed;
+          final cacheFile = await _getCacheIndexFile();
+          await cacheFile.writeAsString(res.body);
+          return _cachedReleases;
+        }
+      }
+    } catch (e) {
+      debugPrint('[GithubReleaseService] Network fetch error: $e');
+    }
+
+    // Offline fallback from local disk cache
+    try {
+      final cacheFile = await _getCacheIndexFile();
+      if (cacheFile.existsSync()) {
+        final content = await cacheFile.readAsString();
+        final List<dynamic> data = jsonDecode(content) as List<dynamic>;
+        final parsed = <GithubRelease>[];
+        for (int i = 0; i < data.length; i++) {
+          final item = data[i] as Map<String, dynamic>;
+          if (item['draft'] == true) continue;
+          parsed.add(GithubRelease.fromJson(item, isLatest: i == 0));
+        }
+        if (parsed.isNotEmpty) {
+          _cachedReleases = parsed;
+          return _cachedReleases;
+        }
+      }
+    } catch (e) {
+      debugPrint('[GithubReleaseService] Cache read error: $e');
+    }
+
+    // Default safe fallback if repo hasn't published tags yet
+    if (_cachedReleases.isEmpty) {
+      _cachedReleases = [
+        GithubRelease(
+          id: 1,
+          tagName: 'v1.0.0',
+          name: 'RivSweep Initial Release v1.0.0',
+          body: 'Dual-bank OTA firmware with auto-detect USB installer and wireless sync.',
+          publishedAt: DateTime.now(),
+          isLatest: true,
+          assets: [
+            const GithubReleaseAsset(
+              name: 'rivsweep-esp32-factory.bin',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/rivsweep-esp32-factory.bin',
+              size: 1085952,
+            ),
+            const GithubReleaseAsset(
+              name: 'rivsweep-esp32-ota.bin',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/rivsweep-esp32-ota.bin',
+              size: 1020416,
+            ),
+            const GithubReleaseAsset(
+              name: 'RivSweep-GCS-Windows.exe',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/RivSweep-GCS-Windows.exe',
+              size: 25000000,
+            ),
+            const GithubReleaseAsset(
+              name: 'RivSweep-GCS-Android.apk',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/RivSweep-GCS-Android.apk',
+              size: 35000000,
+            ),
+          ],
+        )
+      ];
+    }
+
+    return _cachedReleases;
+  }
+
+  /// Checks whether an asset is already downloaded and cached locally on disk.
+  Future<bool> isAssetCached(String tagName, String assetName) async {
+    final file = await getCachedAssetFile(tagName, assetName);
+    return file.existsSync() && file.lengthSync() > 0;
+  }
+
+  Future<File> getCachedAssetFile(String tagName, String assetName) async {
+    final dir = await _getFirmwareCacheDir(tagName);
+    return File(p.join(dir.path, assetName));
+  }
+
+  /// Downloads an asset from GitHub with stream progress (0.0 to 1.0) and caches it.
+  Future<File> downloadAsset({
+    required String tagName,
+    required GithubReleaseAsset asset,
+    void Function(double progress)? onProgress,
+  }) async {
+    final targetFile = await getCachedAssetFile(tagName, asset.name);
+    if (targetFile.existsSync() && targetFile.lengthSync() > 0) {
+      onProgress?.call(1.0);
+      return targetFile;
+    }
+
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(asset.browserDownloadUrl));
+      request.headers['User-Agent'] = 'RivSweep-GCS-App';
+      final response = await client.send(request);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final contentLength = response.contentLength ?? asset.size;
+        int received = 0;
+        final sink = targetFile.openWrite();
+
+        await response.stream.listen(
+          (chunk) {
+            received += chunk.length;
+            sink.add(chunk);
+            if (contentLength > 0) {
+              final prog = (received / contentLength).clamp(0.0, 1.0);
+              onProgress?.call(prog);
+            }
+          },
+          onDone: () async {
+            await sink.flush();
+            await sink.close();
+          },
+          onError: (e) {
+            sink.close();
+            if (targetFile.existsSync()) targetFile.deleteSync();
+            throw e;
+          },
+          cancelOnError: true,
+        ).asFuture();
+
+        onProgress?.call(1.0);
+        return targetFile;
+      } else {
+        throw Exception('Download failed with HTTP ${response.statusCode}');
+      }
+    } finally {
+      client.close();
+    }
+  }
+}

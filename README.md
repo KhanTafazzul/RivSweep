@@ -364,3 +364,37 @@ If testing without physical boat hardware:
 - **Static Analysis**: `flutter analyze` passes with **0 warnings and 0 errors**.
 - **Responsive Layout Verification**: Multi-viewport widget test suite (`flutter_app/test/responsive_layout_test.dart`) confirms zero overflow exceptions across Desktop (`1440x900`), Tablet (`1100x750`), and Phone (`390x844`).
 - **Cryptographic Compatibility**: Firmware and GCS vectors match identically using AES-256-CBC with PKCS7 padding and 16-byte random IVs.
+
+---
+
+## 12. Dual-Bank Wireless Firmware Updates, Version Rollbacks & Setup Wizard
+
+RivSweep features a complete end-to-end firmware lifecycle management pipeline requiring zero manual folder picking or binary file handling:
+
+### 1. One-Time USB Initial Setup (`FirstRunSetupDialog`)
+- **Single-Use Requirement**: USB cables are required **strictly once** to install the factory partition layout and initial firmware onto a fresh blank chip.
+- **Standalone `esptool.exe`**: Windows desktop app bundles `windows/runner/tools/esptool.exe` directly, requiring zero Python installation on the operator's PC.
+- **Auto-Detect COM Ports**: Detects Silicon Labs CP210x, CH340, and FTDI chips with hardware names and flashes the full-chip merged image (`rivsweep-esp32-factory.bin`) at `0x0`.
+
+### 2. Dual-Bank Wireless Wi-Fi OTA Receiver
+- **Fail-Safe Partitioning**: `min_spiffs.csv` allocates two equal ~1.9MB application slots (`app0` and `app1`). If Wi-Fi signal drops mid-upload, the ESP32 automatically rolls back to the existing working bank.
+- **Port 80 HTTP Receiver**: Runs alongside the WebSocket port 81. Endpoints:
+  * `GET /version`: Returns active firmware version tag and memory stats.
+  * `POST /ota`: Accepts multipart binary upload of `rivsweep-esp32-ota.bin`.
+- **Propeller Safety Interlock**: The firmware automatically cuts motors to `STOP` before writing flash chunks, preventing propellers from spinning unattended.
+
+### 3. In-App Firmware Version Manager & Rollbacks
+- **GitHub Release Integration**: Ground control station queries `https://api.github.com/repos/Aman9807/rivsweep/releases` and displays full release history.
+- **Offline River Caching**: Downloaded binaries are cached locally in `ApplicationSupportDirectory/firmware_cache/<tag>/` so previously downloaded versions can be installed or rolled back in the field without cellular connection.
+- **1-Click Actions**:
+  * Newer release: **`UPDATE VIA WI-FI`**
+  * Older release: **`INSTALL VIA WI-FI (ROLLBACK)`** with safety confirmation dialog.
+  * Current release: **`REINSTALL VIA WI-FI`**
+
+### 4. Continuous Deployment Pipeline (`.github/workflows/release.yml`)
+- Pushing any semantic version tag (`git tag v1.0.0 && git push --tags`) triggers GitHub Actions to build:
+  1. `rivsweep-esp32-factory.bin` (merged full-chip binary for USB)
+  2. `rivsweep-esp32-ota.bin` (application binary for wireless OTA)
+  3. `RivSweep-GCS-Windows.exe` (desktop executable)
+  4. `RivSweep-GCS-Android.apk` (Android package)
+- All 4 assets are automatically published to GitHub Releases for direct in-app consumption.

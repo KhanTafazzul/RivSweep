@@ -3,6 +3,9 @@
 
 #include <Arduino.h>
 
+// Firmware Version
+#define FIRMWARE_VERSION      "1.0.0"
+
 // ====================================================================
 // PHYSICAL BOAT PIN DEFINITIONS
 // ====================================================================

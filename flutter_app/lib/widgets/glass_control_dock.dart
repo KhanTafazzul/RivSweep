@@ -8,6 +8,7 @@ import '../providers/mission_provider.dart';
 import '../services/database_service.dart';
 import '../services/device_location_service.dart';
 import 'connection_modal.dart';
+import 'firmware_update_section.dart';
 import 'joystick_pad.dart';
 import 'liquid_glass.dart';
 import 'rth_route_test_dialog.dart';
@@ -1289,6 +1290,10 @@ class _GlassControlDockState extends State<GlassControlDock> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+
+        // 4. Software & Wireless Firmware Updates Card
+        const FirmwareAndAppUpdateSection(),
       ],
     );
   }

@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebSocketsServer.h>
+#include <WebServer.h>
+#include <Update.h>
 #include <ArduinoJson.h>
 
 #include "config.h"
@@ -13,6 +15,7 @@ BoatCrypto crypto;
 BoatSensors sensors;
 BoatNavigation nav;
 WebSocketsServer webSocket(WS_PORT);
+WebServer server(80);
 
 // Telemetry Timing State
 unsigned long lastTelemetryTime = 0;
@@ -22,6 +25,7 @@ unsigned long telemetryInterval = TELEMETRY_NORMAL_MS;
 void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length);
 void processCommand(const String& jsonStr);
 void broadcastTelemetry();
+void setupOtaServer();
 
 void setup() {
     Serial.begin(115200);
@@ -51,11 +55,15 @@ void setup() {
     webSocket.begin();
     webSocket.onEvent(handleWebSocketEvent);
     Serial.println("[WEBSOCKET] Server listening on port 81");
+
+    // 4. Initialize HTTP Wireless OTA Server
+    setupOtaServer();
 }
 
 void loop() {
-    // 1. Service WebSocket Network Engine
+    // 1. Service WebSocket Network Engine & HTTP OTA Server
     webSocket.loop();
+    server.handleClient();
 
     // 2. Sample Sensors (GPS serial, IMU delta integration, ADC channels, lighting & hazard failsafes)
     sensors.update(nav.isSignalLost(), nav.isBrakingActive());
@@ -249,10 +257,59 @@ void broadcastTelemetry() {
     doc["max_dist_m"]       = nav.getMaxDistance();
     doc["limit_enabled"]    = nav.isLimitEnabled();
     doc["limit_triggered"]  = nav.isLimitTriggered();
+    doc["fw_ver"]           = FIRMWARE_VERSION;
 
     String jsonStr;
     serializeJson(doc, jsonStr);
 
     String framePayload = crypto.encryptMessage(jsonStr);
     webSocket.broadcastTXT(framePayload);
+}
+
+void setupOtaServer() {
+    // GET /version: Query firmware version, board identity, and sketch memory
+    server.on("/version", HTTP_GET, []() {
+        StaticJsonDocument<256> doc;
+        doc["fw_ver"] = FIRMWARE_VERSION;
+        doc["board"] = "esp32";
+        doc["free_sketch_space"] = ESP.getFreeSketchSpace();
+        String resp;
+        serializeJson(doc, resp);
+        server.send(200, "application/json", resp);
+    });
+
+    // POST /ota: Wireless dual-bank multipart OTA firmware receiver
+    server.on("/ota", HTTP_POST, []() {
+        server.sendHeader("Connection", "close");
+        if (Update.hasError()) {
+            server.send(500, "application/json", "{\"status\":\"error\",\"msg\":\"OTA flash failed\"}");
+        } else {
+            server.send(200, "application/json", "{\"status\":\"ok\",\"rebooting\":true}");
+            delay(500);
+            ESP.restart();
+        }
+    }, []() {
+        HTTPUpload& upload = server.upload();
+        if (upload.status == UPLOAD_FILE_START) {
+            Serial.printf("[OTA] Update Start: %s\n", upload.filename.c_str());
+            // Safety Interlock: Cut motors to STOP immediately so propellers never spin unattended during update
+            nav.setMode(MODE_STOP);
+            if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+                Update.printError(Serial);
+            }
+        } else if (upload.status == UPLOAD_FILE_WRITE) {
+            if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+                Update.printError(Serial);
+            }
+        } else if (upload.status == UPLOAD_FILE_END) {
+            if (Update.end(true)) {
+                Serial.printf("[OTA] Update Success: %u bytes. Rebooting in 500ms...\n", upload.totalSize);
+            } else {
+                Update.printError(Serial);
+            }
+        }
+    });
+
+    server.begin();
+    Serial.println("[HTTP OTA] Server listening on port 80 at /version and /ota");
 }

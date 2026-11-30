@@ -7,6 +7,7 @@ import '../providers/mission_provider.dart';
 import 'desktop_layout.dart';
 import 'mobile_layout.dart';
 import 'tablet_layout.dart';
+import '../widgets/first_run_setup_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,6 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Request focus for keyboard driving controls on desktop/tablet
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
+      FirstRunSetupDialog.checkAndShow(context);
     });
   }
 

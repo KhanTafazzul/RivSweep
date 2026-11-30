@@ -28,6 +28,7 @@ class TelemetryData {
   final double maxDistM;
   final bool limitEnabled;
   final bool limitTriggered;
+  final String fwVer;
 
   const TelemetryData({
     required this.lat,
@@ -57,6 +58,7 @@ class TelemetryData {
     this.maxDistM = 100.0,
     this.limitEnabled = true,
     this.limitTriggered = false,
+    this.fwVer = '1.0.0',
   });
 
   factory TelemetryData.initial() {
@@ -88,6 +90,7 @@ class TelemetryData {
       maxDistM: 100.0,
       limitEnabled: true,
       limitTriggered: false,
+      fwVer: '1.0.0',
     );
   }
 
@@ -120,6 +123,7 @@ class TelemetryData {
       maxDistM: (json['max_dist_m'] as num?)?.toDouble() ?? 100.0,
       limitEnabled: json['limit_enabled'] as bool? ?? true,
       limitTriggered: json['limit_triggered'] as bool? ?? false,
+      fwVer: json['fw_ver'] as String? ?? '1.0.0',
     );
   }
 
@@ -152,6 +156,7 @@ class TelemetryData {
       'max_dist_m': maxDistM,
       'limit_enabled': limitEnabled,
       'limit_triggered': limitTriggered,
+      'fw_ver': fwVer,
     };
   }
 
@@ -183,6 +188,7 @@ class TelemetryData {
     double? maxDistM,
     bool? limitEnabled,
     bool? limitTriggered,
+    String? fwVer,
   }) {
     return TelemetryData(
       lat: lat ?? this.lat,
@@ -212,6 +218,7 @@ class TelemetryData {
       maxDistM: maxDistM ?? this.maxDistM,
       limitEnabled: limitEnabled ?? this.limitEnabled,
       limitTriggered: limitTriggered ?? this.limitTriggered,
+      fwVer: fwVer ?? this.fwVer,
     );
   }
 

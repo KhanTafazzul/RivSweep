@@ -146,6 +146,8 @@ class BoatProvider extends ChangeNotifier {
     }
   }
 
+  void connect([String? host, int? port]) => connectWebSocket(host, port);
+
   void disconnectWebSocket() {
     if (!_isDemoMode) {
       ws.disconnect();
