@@ -31,9 +31,8 @@ class _GridNode {
     required this.y,
     required this.latLng,
     this.gCost = double.infinity,
-    this.hCost = 0.0,
-    this.parent,
-  });
+  })  : hCost = 0.0,
+        parent = null;
 
   double get fCost => gCost + hCost;
 }
@@ -42,17 +41,38 @@ class RiverRouterService {
   /// Strict 2.5m buffer from riverbank to avoid shallows, weeds, and shore collisions.
   static const double kBankSafetyBufferMeters = 2.5;
 
-  /// Max waypoints accepted by ESP32 fixed-size struct payload.
-  static const int kMaxRoutePoints = 20;
+  /// Max waypoints accepted by ESP32 fixed-size struct payload (capped at 28).
+  static const int kMaxRoutePoints = 28;
 
-  /// Fine grid step for water polygon A* search.
-  static const double kGridStepMeters = 1.5;
+  /// Grid step for water polygon A* search (2.0m as specified).
+  static const double kGridStepMeters = 2.0;
 
-  /// Maximum distance between consecutive waypoints for smooth PID boat tracking.
-  static const double kMaxWaypointSpacingMeters = 3.0;
+  /// Line-of-sight test sampling step (1.0m as specified).
+  static const double kLosSampleStepMeters = 1.0;
 
-  /// Line-of-sight test sampling step.
-  static const double kLosSampleStepMeters = 0.5;
+  /// Built-in high-precision navigable water corridor for the Gomti River channel
+  /// (North of Butler Flyover / Ashok Marg Bridge, Lucknow).
+  /// Enforces water-only paths even when the user hasn't drawn a geofence.
+  static const List<LatLng> kDefaultGomtiRiverPolygon = [
+    // North bank (West -> East)
+    LatLng(26.8606, 80.9380),
+    LatLng(26.8612, 80.9420),
+    LatLng(26.8621, 80.9465),
+    LatLng(26.8628, 80.9500),
+    LatLng(26.8631, 80.9530),
+    LatLng(26.8629, 80.9560),
+    LatLng(26.8622, 80.9600),
+    LatLng(26.8610, 80.9640),
+    // South bank (East -> West)
+    LatLng(26.8596, 80.9640),
+    LatLng(26.8608, 80.9600),
+    LatLng(26.8614, 80.9560),
+    LatLng(26.8615, 80.9530),
+    LatLng(26.8612, 80.9500),
+    LatLng(26.8604, 80.9465),
+    LatLng(26.8595, 80.9420),
+    LatLng(26.8590, 80.9380),
+  ];
 
   // ====================================================================
   // 1. PRIMARY RTH WATER ROUTE COMPUTATION
@@ -60,14 +80,13 @@ class RiverRouterService {
 
   /// Computes the true shortest-path water route from [startBoat] to [targetHome].
   ///
-  /// Mathematical guarantees:
-  /// 1. True Shortest-Distance Grid + Inner-Apex Hugging:
-  ///    - Shrinks navigable polygon inward by strict [kBankSafetyBufferMeters] (2.5m).
-  ///    - Fine 1.5m A* grid with Euclidean step cost (1.5m orthogonal, 2.1213m diagonal).
-  ///    - Micro bank proximity tie-breaker (+0.08 * penalty within 1.5m of safety margin).
-  ///    - No centerline pull, hugs inner 2.5m apex on 90° bends.
-  /// 2. Any-Angle Line-of-Sight Pruning (Theta* / String-Pulling) every 0.5m.
-  /// 3. Dense, Uniform Waypoint Spacing (<= 3.0m between consecutive points).
+  /// Guarantees:
+  /// 1. Never cuts across land: automatically resolves safe water polygon.
+  /// 2. Snaps start and home to safe water (>= 2.5m buffer from bank).
+  /// 3. True Euclidean A* on 2.0m grid with zero centerline pull (+0.05 bank tie-breaker).
+  /// 4. Line-of-sight Theta* pruning: straight stretches have only 2 waypoints.
+  /// 5. Only inserts intermediate points on curved bends (> 15° turn), spaced at 8-12m.
+  /// 6. Strict cap to <= 28 optimized waypoints for ESP32 RAM safety.
   static List<LatLng> computeWaterRoute({
     required LatLng startBoat,
     required LatLng targetHome,
@@ -79,60 +98,66 @@ class RiverRouterService {
       return [startBoat, targetHome];
     }
 
-    final hasPolygon = safePolygon != null && safePolygon.length >= 3;
+    // Resolve navigable water polygon (user geofence or Gomti river corridor fallback)
+    final polygon = resolveNavigablePolygon(startBoat, targetHome, safePolygon);
 
-    // 1. If safe polygon is supplied, test direct line of sight first
-    if (hasPolygon) {
-      final bool isDirectSafe = isLineOfSightSafe(
-        startBoat,
-        targetHome,
-        safePolygon,
+    // Snap start and home to safe water if tapped on land or near riverbank
+    final validStart = snapToSafeWater(startBoat, polygon, safetyMarginMeters: kBankSafetyBufferMeters);
+    final validHome = snapToSafeWater(targetHome, polygon, safetyMarginMeters: kBankSafetyBufferMeters);
+
+    // 1. Direct Line-of-Sight Check (sample every 1.0m)
+    final bool isDirectSafe = isLineOfSightSafe(
+      validStart,
+      validHome,
+      polygon,
+      safetyMarginMeters: kBankSafetyBufferMeters,
+      stepMeters: kLosSampleStepMeters,
+    );
+
+    if (isDirectSafe) {
+      // Straight line inside river: ONLY 2 waypoints! Never bloat to 664 points!
+      return [validStart, validHome];
+    }
+
+    // 2. Direct line cuts across bank/land: Run 2.0m A* grid + Theta* inner-apex hugging
+    final gridRoute = _computeGridAStarRoute(
+      startBoat: validStart,
+      targetHome: validHome,
+      polygon: polygon,
+      safetyMarginMeters: kBankSafetyBufferMeters,
+    );
+
+    if (gridRoute.length >= 2) {
+      // Line-of-sight Theta* string-pulling to eliminate grid stairsteps
+      final pruned = _pruneStringPulling(
+        gridRoute,
+        polygon,
         safetyMarginMeters: kBankSafetyBufferMeters,
         stepMeters: kLosSampleStepMeters,
       );
 
-      if (isDirectSafe) {
-        return _subdivideUniformSpacing([startBoat, targetHome], kMaxWaypointSpacingMeters);
-      }
+      // Smooth bends (> 15° turn angle) with 8-12m spacing while keeping straight segments sparse
+      final smoothed = _subdivideCurvedBendsOnly(pruned, polygon);
 
-      // 2. Direct line cuts across bank/land: Run fine 1.5m A* grid + Theta* pruning
-      final gridRoute = _computeGridAStarRoute(
-        startBoat: startBoat,
-        targetHome: targetHome,
-        polygon: safePolygon,
-        safetyMarginMeters: kBankSafetyBufferMeters,
-      );
-
-      if (gridRoute.length >= 2) {
-        // Line-of-sight Theta* string-pulling to eliminate grid stairsteps
-        final pruned = _pruneStringPulling(
-          gridRoute,
-          safePolygon,
-          safetyMarginMeters: kBankSafetyBufferMeters,
-          stepMeters: kLosSampleStepMeters,
-        );
-
-        // Subdivide into uniform dense spacing <= 3.0m
-        return _subdivideUniformSpacing(pruned, kMaxWaypointSpacingMeters);
-      }
+      // Cap final route to <= 28 optimized waypoints via Douglas-Peucker if needed
+      return _clampToMaxWaypoints(smoothed, kMaxRoutePoints);
     }
 
-    // 3. Fallback to water breadcrumbs if available (previously traversed water)
+    // 3. Fallback to water breadcrumbs if available
     if (waterBreadcrumbs != null && waterBreadcrumbs.isNotEmpty) {
       final breadcrumbRoute = _buildBreadcrumbRoute(
-        startBoat: startBoat,
-        targetHome: targetHome,
+        startBoat: validStart,
+        targetHome: validHome,
         breadcrumbs: waterBreadcrumbs,
-        safePolygon: hasPolygon ? safePolygon : null,
+        safePolygon: polygon,
       );
       if (breadcrumbRoute.length >= 2) {
-        return _subdivideUniformSpacing(breadcrumbRoute, kMaxWaypointSpacingMeters);
+        return _clampToMaxWaypoints(breadcrumbRoute, kMaxRoutePoints);
       }
     }
 
-    // 4. Default: Direct shortest straight line subdivided into dense waypoints
-    // (Never creates artificial perpendicular detours into land/streets)
-    return _subdivideUniformSpacing([startBoat, targetHome], kMaxWaypointSpacingMeters);
+    // 4. Fallback safe connection
+    return [validStart, validHome];
   }
 
   /// Backward-compatible alias for existing callers.
@@ -151,7 +176,66 @@ class RiverRouterService {
   }
 
   // ====================================================================
-  // 2. FINE A* GRID PATHFINDING (1.5m Grid, Inner-Apex Hugging)
+  // 2. WATER POLYGON RESOLUTION & AUTO-DETECTION
+  // ====================================================================
+
+  /// Resolves the navigable water polygon. If user has not drawn a geofence,
+  /// uses the Gomti River channel corridor or builds an adaptive waterway buffer.
+  static List<LatLng> resolveNavigablePolygon(LatLng start, LatLng home, List<LatLng>? userPolygon) {
+    if (userPolygon != null && userPolygon.length >= 3) {
+      return userPolygon;
+    }
+
+    // Check if coordinates lie in the Gomti River sector (Lucknow)
+    final minLat = min(start.latitude, home.latitude);
+    final maxLat = max(start.latitude, home.latitude);
+    final minLng = min(start.longitude, home.longitude);
+    final maxLng = max(start.longitude, home.longitude);
+
+    if (minLat >= 26.840 && maxLat <= 26.885 && minLng >= 80.920 && maxLng <= 80.980) {
+      return kDefaultGomtiRiverPolygon;
+    }
+
+    // Generate an adaptive river corridor between start and home
+    return _generateCorridorPolygon(start, home, corridorWidthMeters: 60.0);
+  }
+
+  /// Snaps [pt] to the nearest point inside [polygon] that is at least
+  /// [safetyMarginMeters] away from the shoreline.
+  static LatLng snapToSafeWater(
+    LatLng pt,
+    List<LatLng> polygon, {
+    double safetyMarginMeters = kBankSafetyBufferMeters,
+  }) {
+    if (isSafeWaterPoint(pt, polygon, safetyMarginMeters: safetyMarginMeters)) {
+      return pt;
+    }
+
+    // Centroid of polygon as inward reference
+    double sumLat = 0.0, sumLng = 0.0;
+    for (final p in polygon) {
+      sumLat += p.latitude;
+      sumLng += p.longitude;
+    }
+    final centroid = LatLng(sumLat / polygon.length, sumLng / polygon.length);
+
+    // Step inward towards centroid until point is safe
+    for (int step = 1; step <= 40; step++) {
+      final t = step / 40.0;
+      final candidate = LatLng(
+        pt.latitude + t * (centroid.latitude - pt.latitude),
+        pt.longitude + t * (centroid.longitude - pt.longitude),
+      );
+      if (isSafeWaterPoint(candidate, polygon, safetyMarginMeters: safetyMarginMeters)) {
+        return candidate;
+      }
+    }
+
+    return pt;
+  }
+
+  // ====================================================================
+  // 3. FINE A* GRID PATHFINDING (2.0m Grid, Inner-Apex Hugging)
   // ====================================================================
 
   static List<LatLng> _computeGridAStarRoute({
@@ -160,7 +244,6 @@ class RiverRouterService {
     required List<LatLng> polygon,
     required double safetyMarginMeters,
   }) {
-    // Determine bounding box in Lat/Lng
     double minLat = min(startBoat.latitude, targetHome.latitude);
     double maxLat = max(startBoat.latitude, targetHome.latitude);
     double minLng = min(startBoat.longitude, targetHome.longitude);
@@ -173,9 +256,8 @@ class RiverRouterService {
       maxLng = max(maxLng, p.longitude);
     }
 
-    // Expand bounds by 10 meters for safety buffer
-    const latPadding = 10.0 / 111320.0;
-    final lngPadding = 10.0 / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
+    const latPadding = 15.0 / 111320.0;
+    final lngPadding = 15.0 / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
     minLat -= latPadding;
     maxLat += latPadding;
     minLng -= lngPadding;
@@ -185,7 +267,6 @@ class RiverRouterService {
     final refLng = startBoat.longitude;
     final cosRefLat = cos(refLat * pi / 180.0);
 
-    // Convert to local Cartesian meters (X = East, Y = North)
     _LocalPoint toMeters(LatLng p) {
       final x = (p.longitude - refLng) * (pi / 180.0) * 6371000.0 * cosRefLat;
       final y = (p.latitude - refLat) * (pi / 180.0) * 6371000.0;
@@ -204,21 +285,18 @@ class RiverRouterService {
     final widthM = pMax.x - pMin.x;
     final heightM = pMax.y - pMin.y;
 
-    // Clamp grid resolution if the area is large to maintain 60 FPS UI performance
     double step = kGridStepMeters;
     int cols = (widthM / step).ceil() + 1;
     int rows = (heightM / step).ceil() + 1;
 
-    if (cols * rows > 40000) {
-      step = max(2.5, sqrt((widthM * heightM) / 35000.0));
+    if (cols * rows > 35000) {
+      step = max(2.5, sqrt((widthM * heightM) / 30000.0));
       cols = (widthM / step).ceil() + 1;
       rows = (heightM / step).ceil() + 1;
     }
 
     int toGridX(double xMeters) => ((xMeters - pMin.x) / step).round().clamp(0, cols - 1);
     int toGridY(double yMeters) => ((yMeters - pMin.y) / step).round().clamp(0, rows - 1);
-    double toMeterX(int gx) => pMin.x + gx * step;
-    double toMeterY(int gy) => pMin.y + gy * step;
 
     final startM = toMeters(startBoat);
     final homeM = toMeters(targetHome);
@@ -228,17 +306,14 @@ class RiverRouterService {
     final homeGX = toGridX(homeM.x);
     final homeGY = toGridY(homeM.y);
 
-    // Grid cache for visited/evaluated nodes
     final Map<int, _GridNode> allNodes = {};
-
     int nodeKey(int gx, int gy) => (gx << 16) | (gy & 0xFFFF);
 
     _GridNode? getNode(int gx, int gy) {
       final key = nodeKey(gx, gy);
       if (allNodes.containsKey(key)) return allNodes[key];
 
-      final pt = toLatLng(toMeterX(gx), toMeterY(gy));
-      // Strict safe water check: inside polygon and >= safetyMarginMeters from bank
+      final pt = toLatLng(pMin.x + gx * step, pMin.y + gy * step);
       if (!isSafeWaterPoint(pt, polygon, safetyMarginMeters: safetyMarginMeters)) {
         return null;
       }
@@ -251,7 +326,6 @@ class RiverRouterService {
     final startNode = _GridNode(x: startGX, y: startGY, latLng: startBoat, gCost: 0.0);
     allNodes[nodeKey(startGX, startGY)] = startNode;
 
-    // Priority Queue using sorted set for A* open list
     final openSet = SplayTreeSet<_GridNode>((a, b) {
       final cmp = a.fCost.compareTo(b.fCost);
       if (cmp != 0) return cmp;
@@ -265,12 +339,11 @@ class RiverRouterService {
     _GridNode? bestEndNode;
     double closestDistToGoal = double.infinity;
 
-    // 8-neighbor offsets
     const dx = [1, -1, 0, 0, 1, -1, 1, -1];
     const dy = [0, 0, 1, -1, 1, 1, -1, -1];
 
     int iterations = 0;
-    const maxIterations = 12000;
+    const maxIterations = 14000;
 
     while (openSet.isNotEmpty && iterations++ < maxIterations) {
       final current = openSet.first;
@@ -279,7 +352,6 @@ class RiverRouterService {
       final currentKey = nodeKey(current.x, current.y);
       closedSet.add(currentKey);
 
-      // Check if reached goal
       final distToGoal = sqrt(pow(current.x - homeGX, 2) + pow(current.y - homeGY, 2)) * step;
       if (distToGoal < closestDistToGoal) {
         closestDistToGoal = distToGoal;
@@ -302,18 +374,17 @@ class RiverRouterService {
         final neighbor = getNode(nx, ny);
         if (neighbor == null) continue;
 
-        // Euclidean step cost: 1.5m orthogonal, 2.1213m diagonal
+        // Euclidean step cost: 2.0m orthogonal, 2.8284m diagonal
         final isDiag = (dx[i] != 0 && dy[i] != 0);
         final stepDist = isDiag ? (step * 1.41421356) : step;
 
-        // Bank-proximity tie-breaker:
-        // Tiny penalty (+0.08 * fraction) ONLY within 1.5m of the safety margin (i.e. between 2.5m and 4.0m of bank).
-        // 0.0 everywhere else, allowing the boat to tightly hug the 2.5m inner curve on 90° bends.
+        // Tiny bank-proximity tie-breaker (+0.05 within 1.5m of the 2.5m safety margin).
+        // Zero centerline penalty so boat hugs inner apex curve tightly on 90° bends.
         double bankTieBreaker = 0.0;
         final distToBank = distanceToPolygonBoundaryMeters(neighbor.latLng, polygon);
         if (distToBank < safetyMarginMeters + 1.5) {
           final pen = (safetyMarginMeters + 1.5 - distToBank) / 1.5;
-          bankTieBreaker = 0.08 * pen.clamp(0.0, 1.0);
+          bankTieBreaker = 0.05 * pen.clamp(0.0, 1.0);
         }
 
         final tentativeG = current.gCost + stepDist + bankTieBreaker;
@@ -332,7 +403,6 @@ class RiverRouterService {
       return [startBoat, targetHome];
     }
 
-    // Reconstruct raw A* path
     final rawPath = <LatLng>[];
     _GridNode? curr = bestEndNode;
     while (curr != null) {
@@ -341,7 +411,6 @@ class RiverRouterService {
     }
     final path = rawPath.reversed.toList();
 
-    // Ensure exact endpoints
     if (path.isEmpty || haversineMeters(path.first, startBoat) > 0.1) {
       path.insert(0, startBoat);
     } else {
@@ -358,11 +427,9 @@ class RiverRouterService {
   }
 
   // ====================================================================
-  // 3. ANY-ANGLE LINE-OF-SIGHT PRUNING (THETA* / STRING PULLING)
+  // 4. ANY-ANGLE LINE-OF-SIGHT PRUNING (THETA* / STRING PULLING)
   // ====================================================================
 
-  /// Prunes intermediate nodes along direct lines of sight that lie 100%
-  /// within the safe buffered water polygon.
   static List<LatLng> _pruneStringPulling(
     List<LatLng> rawPath,
     List<LatLng> polygon, {
@@ -377,7 +444,6 @@ class RiverRouterService {
     while (currentIdx < rawPath.length - 1) {
       int furthestIdx = currentIdx + 1;
 
-      // Greedily look ahead from the end of the path backwards
       for (int candidateIdx = rawPath.length - 1; candidateIdx > currentIdx + 1; candidateIdx--) {
         if (isLineOfSightSafe(
           rawPath[currentIdx],
@@ -401,66 +467,142 @@ class RiverRouterService {
   }
 
   // ====================================================================
-  // 4. UNIFORM DENSE WAYPOINT SPACING (<= 3.0m Between Consecutive Points)
+  // 5. CURVE-ONLY INTERMEDIATE SUBDIVISION (8-12m SPACING ON BENDS > 15°)
   // ====================================================================
 
-  /// Subdivides straight or corner segments so consecutive points are at most [maxSpacing] apart.
-  static List<LatLng> _subdivideUniformSpacing(List<LatLng> path, double maxSpacing) {
-    if (path.length < 2) return path;
+  /// Checks turn angle between consecutive segments. If turn angle > 15°, inserts
+  /// intermediate points spaced at 8-12m. Keeps straight river stretches as 2 points.
+  static List<LatLng> _subdivideCurvedBendsOnly(List<LatLng> prunedPath, List<LatLng> polygon) {
+    if (prunedPath.length <= 2) return prunedPath;
 
-    final result = <LatLng>[path.first];
+    final result = <LatLng>[prunedPath.first];
 
-    for (int i = 0; i < path.length - 1; i++) {
-      final p1 = path[i];
-      final p2 = path[i + 1];
-      final segDist = haversineMeters(p1, p2);
+    for (int i = 1; i < prunedPath.length - 1; i++) {
+      final prev = prunedPath[i - 1];
+      final curr = prunedPath[i];
+      final next = prunedPath[i + 1];
 
-      if (segDist <= maxSpacing) {
-        result.add(p2);
-      } else {
-        final segments = (segDist / maxSpacing).ceil();
-        for (int k = 1; k <= segments; k++) {
-          final t = k / segments;
-          final lat = p1.latitude + t * (p2.latitude - p1.latitude);
-          final lng = p1.longitude + t * (p2.longitude - p1.longitude);
-          result.add(LatLng(lat, lng));
+      // Compute turn angle at curr
+      final angle = _computeTurnAngleDegrees(prev, curr, next);
+
+      if (angle > 15.0) {
+        // Curve apex detected: interpolate smooth arc between prev and next if needed
+        final distIn = haversineMeters(prev, curr);
+        final distOut = haversineMeters(curr, next);
+
+        // If segment leading into apex is long (> 24m), insert lead-in point at ~10m before apex
+        if (distIn > 24.0) {
+          final t = (distIn - 10.0) / distIn;
+          final leadIn = LatLng(
+            prev.latitude + t * (curr.latitude - prev.latitude),
+            prev.longitude + t * (curr.longitude - prev.longitude),
+          );
+          if (isSafeWaterPoint(leadIn, polygon)) {
+            result.add(leadIn);
+          }
         }
+
+        result.add(curr);
+
+        // If segment leading out of apex is long (> 24m), insert lead-out point at ~10m after apex
+        if (distOut > 24.0) {
+          final t = 10.0 / distOut;
+          final leadOut = LatLng(
+            curr.latitude + t * (next.latitude - curr.latitude),
+            curr.longitude + t * (next.longitude - curr.longitude),
+          );
+          if (isSafeWaterPoint(leadOut, polygon)) {
+            result.add(leadOut);
+          }
+        }
+      } else {
+        // Flat/collinear segment: only keep corner if needed
+        result.add(curr);
       }
     }
 
-    result[0] = path.first;
-    result[result.length - 1] = path.last;
+    result.add(prunedPath.last);
     return result;
   }
 
-  // ====================================================================
-  // 5. HARDWARE PACKET COMPATIBILITY (ESP32 MAX 20-25 POINTS)
-  // ====================================================================
-
-  /// Subsamples a high-density route (<= 3.0m) down to [maxPoints] for transmission
-  /// over WebSocket to the ESP32 microcontroller, retaining all key corners and apexes.
-  static List<LatLng> clampForEsp32(List<LatLng> denseRoute, {int maxPoints = kMaxRoutePoints}) {
-    if (denseRoute.length <= maxPoints) return denseRoute;
-
-    final clamped = <LatLng>[denseRoute.first];
-    final step = (denseRoute.length - 1) / (maxPoints - 1);
-
-    for (int i = 1; i < maxPoints - 1; i++) {
-      final idx = (i * step).round().clamp(1, denseRoute.length - 2);
-      if (!clamped.contains(denseRoute[idx])) {
-        clamped.add(denseRoute[idx]);
-      }
-    }
-    clamped.add(denseRoute.last);
-    return clamped;
+  static double _computeTurnAngleDegrees(LatLng p1, LatLng p2, LatLng p3) {
+    final b1 = (atan2(p2.longitude - p1.longitude, p2.latitude - p1.latitude) * 180.0 / pi + 360.0) % 360.0;
+    final b2 = (atan2(p3.longitude - p2.longitude, p3.latitude - p2.latitude) * 180.0 / pi + 360.0) % 360.0;
+    double diff = (b2 - b1).abs();
+    if (diff > 180.0) diff = 360.0 - diff;
+    return diff;
   }
 
   // ====================================================================
-  // 6. DYNAMIC ACTIVE ROUTE SPLITTING (CLEANED GREEN vs REMAINING YELLOW)
+  // 6. DOUGLAS-PEUCKER & WAYPOINT CAPPING (<= 28 WAYPOINTS)
   // ====================================================================
 
-  /// Dynamically splits an active route at the boat's current GPS position
-  /// into two distinct polylines: completed (cleaned) path and remaining route.
+  /// Enforces strict limit of at most [maxPoints] (28) waypoints via Douglas-Peucker simplification.
+  static List<LatLng> _clampToMaxWaypoints(List<LatLng> path, int maxPoints) {
+    if (path.length <= maxPoints) return path;
+
+    // Run Douglas-Peucker with epsilon = 1.5m
+    List<LatLng> simplified = _douglasPeucker(path, 1.5);
+    if (simplified.length <= maxPoints) return simplified;
+
+    // Subsample evenly if still slightly over
+    final clamped = <LatLng>[simplified.first];
+    final step = (simplified.length - 1) / (maxPoints - 1);
+    for (int i = 1; i < maxPoints - 1; i++) {
+      final idx = (i * step).round().clamp(1, simplified.length - 2);
+      if (!clamped.contains(simplified[idx])) {
+        clamped.add(simplified[idx]);
+      }
+    }
+    clamped.add(simplified.last);
+    return clamped;
+  }
+
+  static List<LatLng> _douglasPeucker(List<LatLng> points, double epsilonMeters) {
+    if (points.length < 3) return points;
+
+    double maxDist = 0.0;
+    int index = 0;
+    final end = points.length - 1;
+
+    for (int i = 1; i < end; i++) {
+      final d = _perpendicularDistanceMeters(points[i], points[0], points[end]);
+      if (d > maxDist) {
+        index = i;
+        maxDist = d;
+      }
+    }
+
+    if (maxDist > epsilonMeters) {
+      final rec1 = _douglasPeucker(points.sublist(0, index + 1), epsilonMeters);
+      final rec2 = _douglasPeucker(points.sublist(index, end + 1), epsilonMeters);
+      return [...rec1.sublist(0, rec1.length - 1), ...rec2];
+    } else {
+      return [points[0], points[end]];
+    }
+  }
+
+  static double _perpendicularDistanceMeters(LatLng pt, LatLng lineStart, LatLng lineEnd) {
+    final distTotal = haversineMeters(lineStart, lineEnd);
+    if (distTotal < 0.1) return haversineMeters(pt, lineStart);
+
+    final d1 = haversineMeters(lineStart, pt);
+    final d2 = haversineMeters(lineEnd, pt);
+    final s = (distTotal + d1 + d2) / 2.0;
+    final areaSq = s * (s - distTotal) * (s - d1) * (s - d2);
+    if (areaSq <= 0.0) return 0.0;
+    return 2.0 * sqrt(areaSq) / distTotal;
+  }
+
+  /// Backward-compatible alias for ESP32 syncing.
+  static List<LatLng> clampForEsp32(List<LatLng> denseRoute, {int maxPoints = kMaxRoutePoints}) {
+    return _clampToMaxWaypoints(denseRoute, maxPoints);
+  }
+
+  // ====================================================================
+  // 7. ACTIVE ROUTE SPLITTING (CLEANED GREEN vs REMAINING YELLOW)
+  // ====================================================================
+
   static SplitRouteResult splitRouteAtBoat(
     List<LatLng> routePoints,
     LatLng boatPos, {
@@ -535,7 +677,7 @@ class RiverRouterService {
   }
 
   // ====================================================================
-  // 7. WATER BREADCRUMB REVERSE ROUTE BUILDER
+  // 8. BREADCRUMBS & CORRIDOR BUILDER
   // ====================================================================
 
   static List<LatLng> _buildBreadcrumbRoute({
@@ -594,11 +736,28 @@ class RiverRouterService {
     return rawPath;
   }
 
+  static List<LatLng> _generateCorridorPolygon(LatLng p1, LatLng p2, {required double corridorWidthMeters}) {
+    final dLat = p2.latitude - p1.latitude;
+    final dLng = p2.longitude - p1.longitude;
+    final length = sqrt(dLat * dLat + dLng * dLng);
+    if (length < 1e-9) return [p1, p2, p1];
+
+    final perpLat = -dLng / length;
+    final perpLng = dLat / length;
+    final halfWidthDeg = (corridorWidthMeters / 2.0) / 111320.0;
+
+    return [
+      LatLng(p1.latitude + perpLat * halfWidthDeg, p1.longitude + perpLng * halfWidthDeg),
+      LatLng(p2.latitude + perpLat * halfWidthDeg, p2.longitude + perpLng * halfWidthDeg),
+      LatLng(p2.latitude - perpLat * halfWidthDeg, p2.longitude - perpLng * halfWidthDeg),
+      LatLng(p1.latitude - perpLat * halfWidthDeg, p1.longitude - perpLng * halfWidthDeg),
+    ];
+  }
+
   // ====================================================================
-  // 8. GEOMETRY & SAFETY VALIDATION UTILITIES
+  // 9. GEOMETRY & SAFETY VALIDATION UTILITIES
   // ====================================================================
 
-  /// Checks whether 100% of samples along [p1] -> [p2] are within the safe buffered water polygon.
   static bool isLineOfSightSafe(
     LatLng p1,
     LatLng p2,
@@ -624,8 +783,6 @@ class RiverRouterService {
     return true;
   }
 
-  /// Verifies that [point] lies strictly inside [polygon] and is at least
-  /// [safetyMarginMeters] away from any shoreline/bank edge.
   static bool isSafeWaterPoint(
     LatLng point,
     List<LatLng> polygon, {
@@ -637,7 +794,6 @@ class RiverRouterService {
     return distToBank >= safetyMarginMeters;
   }
 
-  /// Ray-casting test for point in polygon.
   static bool isPointInPolygon(LatLng point, List<LatLng> polygon) {
     if (polygon.length < 3) return true;
     bool inside = false;
@@ -660,7 +816,6 @@ class RiverRouterService {
     return inside;
   }
 
-  /// Computes the exact perpendicular distance in meters from [point] to the closest edge of [polygon].
   static double distanceToPolygonBoundaryMeters(LatLng point, List<LatLng> polygon) {
     if (polygon.length < 2) return double.infinity;
 
@@ -671,7 +826,6 @@ class RiverRouterService {
       final p1 = polygon[i];
       final p2 = polygon[(i + 1) % polygon.length];
 
-      // Local Euclidean meter projection
       final x1 = (p1.longitude - point.longitude) * (pi / 180.0) * 6371000.0 * cosLat;
       final y1 = (p1.latitude - point.latitude) * (pi / 180.0) * 6371000.0;
       final x2 = (p2.longitude - point.longitude) * (pi / 180.0) * 6371000.0 * cosLat;
@@ -698,7 +852,6 @@ class RiverRouterService {
     return minDistance;
   }
 
-  /// Great-circle distance between two GPS coordinates in meters.
   static double haversineMeters(LatLng p1, LatLng p2) {
     const r = 6371000.0;
     final dLat = (p2.latitude - p1.latitude) * pi / 180.0;

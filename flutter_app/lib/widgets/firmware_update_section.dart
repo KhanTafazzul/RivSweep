@@ -185,13 +185,22 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.system_update_alt_rounded, color: LiquidGlassTheme.accentRiverOlive, size: 18),
-                  SizedBox(width: 8),
-                  Text('SOFTWARE & WIRELESS FIRMWARE', style: LiquidGlassTheme.sectionHeader),
-                ],
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.system_update_alt_rounded, color: LiquidGlassTheme.accentRiverOlive, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'SOFTWARE & WIRELESS FIRMWARE',
+                        style: LiquidGlassTheme.sectionHeader,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               if (_isLoading)
                 const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: LiquidGlassTheme.accentRiverOlive))
               else
@@ -323,28 +332,38 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.memory, size: 16, color: LiquidGlassTheme.accentRiverOlive),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('CONNECTED ESP32 FIRMWARE', style: TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 0.4)),
-                        const SizedBox(height: 1),
-                        Text(
-                          boat.hasLiveFeed ? 'v$activeFw (Active on Boat)' : 'Awaiting Connection / Demo',
-                          style: TextStyle(
-                            color: boat.hasLiveFeed ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.memory, size: 16, color: LiquidGlassTheme.accentRiverOlive),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'CONNECTED ESP32 FIRMWARE',
+                              style: TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 0.4),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              boat.hasLiveFeed ? 'v$activeFw (Active on Boat)' : 'Awaiting Connection / Demo',
+                              style: TextStyle(
+                                color: boat.hasLiveFeed ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 LiquidGlassButton(
                   onTap: () => FirstRunSetupDialog.show(context),
                   borderRadius: BorderRadius.circular(8),

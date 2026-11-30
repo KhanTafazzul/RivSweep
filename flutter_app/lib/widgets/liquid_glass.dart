@@ -1,5 +1,4 @@
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,17 +9,17 @@ import 'package:flutter/services.dart';
 class LiquidGlassTheme {
   // Surface Colors (Authentic iOS / macOS Control Center)
   static const Color glassCanvasBg = Color(0xFF090D12);
-  static const Color glassSmokedDark = Color(0x2E161B22); // 18% smoked glass
+  static const Color glassSmokedDark = Color(0x520E131B); // 32% cool slate-black (never warm brown)
   static const Color glassFrostedLight = Color(0x88F8FAFC); // 53% frosted white
-  static const Color glassSurfacePrimary = Color(0xCC12161D); // fallback base
-  static const Color glassSurfaceElevated = Color(0xDE1A2029);
+  static const Color glassSurfacePrimary = Color(0x520E131B); // fallback base
+  static const Color glassSurfaceElevated = Color(0x66161D26);
 
-  // Accent Colors
-  static const Color accentRiverOlive = Color(0xFF7CE0A3);
-  static const Color accentRiverOliveDark = Color(0xFF5CB881);
-  static const Color accentCyanNav = Color(0xFF38BDF8);
-  static const Color accentAmberWarn = Color(0xFFFBBF24);
-  static const Color accentCoralDanger = Color(0xFFF87171);
+  // Unified Apple System Accent Colors
+  static const Color accentRiverOlive = Color(0xFF30D158); // Apple vibrant green (Connected / Active / Cleaned)
+  static const Color accentRiverOliveDark = Color(0xFF28B84D);
+  static const Color accentCyanNav = Color(0xFF38BDF8); // Sky Cyan (Navigation / RTH / Home)
+  static const Color accentAmberWarn = Color(0xFFFF9F0A); // Apple system amber (100m Limit / Anchor / Warning)
+  static const Color accentCoralDanger = Color(0xFFFF453A); // Apple system red (Emergency STOP / Breach)
 
   // Text Colors
   static const Color textPrimary = Color(0xFFF8FAFC);
@@ -28,21 +27,32 @@ class LiquidGlassTheme {
   static const Color textMuted = Color(0xFF64748B);
   static const Color textLightMode = Color(0xFF0F172A);
 
-  // Apple Specular Rim Lighting Gradient
+  // Apple Specular Top-Down Sheen Gradient
+  static const LinearGradient glassSheenGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Color(0x29FFFFFF), // 16% White at top
+      Color(0x0AFFFFFF), // 4% White
+      Color(0x1F000000), // 12% Black at bottom
+    ],
+    stops: [0.0, 0.45, 1.0],
+  );
+
+  // Apple Prismatic Specular Rim Lighting Gradient (with sky-cyan refraction)
   static const LinearGradient specularRimGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0x94FFFFFF), // 58% White at top-left
-      Color(0x1AFFFFFF), // 10% White
-      Color(0x0FFFFFFF), // 6% White
-      Color(0x52FFFFFF), // 32% White at bottom-right
+      Color(0x8CFFFFFF), // 55% White at top-left
+      Color(0x387DD3FC), // Subtle sky-cyan edge refraction
+      Color(0x47FFFFFF), // 28% White at bottom-right
     ],
   );
 
-  // Concentric Squircle Radii
-  static const BorderRadius radiusOuterPanel = BorderRadius.all(Radius.circular(28));
-  static const BorderRadius radiusInnerCard = BorderRadius.all(Radius.circular(18));
+  // Concentric Squircle Radii (26px outer, 16px inner, 999px capsule)
+  static const BorderRadius radiusOuterPanel = BorderRadius.all(Radius.circular(26));
+  static const BorderRadius radiusInnerCard = BorderRadius.all(Radius.circular(16));
   static const BorderRadius radiusCapsule = BorderRadius.all(Radius.circular(999));
 
   // Soft Ambient Contact Shadow
@@ -204,7 +214,7 @@ class LiquidGlassSurface extends StatelessWidget {
     this.margin,
     this.borderRadius,
     this.kind = LiquidGlassKind.outerPanel,
-    this.blur = 28.0,
+    this.blur = 26.0,
     this.tintColor,
     this.isLightMode = false,
     this.borderWidth = 1.0,
@@ -248,14 +258,7 @@ class LiquidGlassSurface extends StatelessWidget {
               Colors.white.withOpacity(0.12),
             ],
           )
-        : LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.white.withOpacity(0.14),
-              Colors.white.withOpacity(0.03),
-            ],
-          );
+        : LiquidGlassTheme.glassSheenGradient;
 
     final effectiveBorderGradient = customBorderGradient ??
         (customSolidBorder == null ? LiquidGlassTheme.specularRimGradient : null);

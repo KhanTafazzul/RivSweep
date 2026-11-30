@@ -9,6 +9,7 @@ import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
 import '../services/demo_service.dart';
 import '../services/river_router_service.dart';
+import 'catamaran_marker.dart';
 import 'liquid_glass.dart';
 
 class RthRouteTestDialog extends StatefulWidget {
@@ -269,10 +270,17 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
                 userAgentPackageName: 'com.falix.river_boat_controller',
               ),
 
-              // River route polyline
+              // River route polyline (with 7.0px 22% glow and 4.5px solid line)
               if (_routePoints.length >= 2)
                 PolylineLayer(
                   polylines: [
+                    // Outer glow
+                    Polyline(
+                      points: _routePoints,
+                      strokeWidth: 7.0,
+                      color: LiquidGlassTheme.accentCyanNav.withOpacity(0.22),
+                    ),
+                    // Inner solid line
                     Polyline(
                       points: _routePoints,
                       strokeWidth: 4.5,
@@ -284,55 +292,51 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
               // Markers layer: Home, Boat, and intermediate Waypoints
               MarkerLayer(
                 markers: [
-                  // Starting Home Marker
+                  // Starting Home Marker (rendered underneath boat)
                   if (_homePoint != null)
                     Marker(
                       point: _homePoint!,
-                      width: 110,
-                      height: 40,
-                      child: _markerPill(
-                        'START (HOME)',
-                        Icons.home_work_rounded,
-                        LiquidGlassTheme.accentCyanNav,
-                      ),
+                      width: 44,
+                      height: 44,
+                      child: const HomeDockPadMarker(size: 34),
                     ),
 
                   // Boat Marker
                   if (_boatPoint != null)
                     Marker(
                       point: _boatPoint!,
-                      width: 95,
-                      height: 40,
-                      child: _markerPill(
-                        'BOAT',
-                        Icons.directions_boat_rounded,
-                        LiquidGlassTheme.accentAmberWarn,
+                      width: 56,
+                      height: 56,
+                      child: const CatamaranMapMarker(
+                        size: 42,
+                        yaw: 0.0,
+                        mode: 'MANUAL',
+                        showRadarCone: false,
                       ),
                     ),
 
-                  // Intermediate numbered waypoint badges
+                  // Intermediate turning waypoint markers (clean 8px dots)
                   if (_routePoints.length > 2)
                     for (int i = 1; i < _routePoints.length - 1; i++)
                       Marker(
                         point: _routePoints[i],
-                        width: 32,
-                        height: 32,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF14181D),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: LiquidGlassTheme.accentCyanNav, width: 2),
-                            boxShadow: const [
-                              BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 2)),
-                            ],
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            '$i',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                        width: 14,
+                        height: 14,
+                        child: Center(
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: LiquidGlassTheme.accentCyanNav,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 1.5),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x6638BDF8),
+                                  blurRadius: 4,
+                                  spreadRadius: 1,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -357,31 +361,6 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
                 style: TextStyle(color: Colors.white70, fontSize: 11),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _markerPill(String label, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFF14181D),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color, width: 2),
-        boxShadow: const [
-          BoxShadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 3)),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 10.5),
           ),
         ],
       ),

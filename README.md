@@ -15,8 +15,12 @@
   <a href="https://www.espressif.com/"><img src="https://img.shields.io/badge/ESP32-FreeRTOS-E7352C?logo=espressif&logoColor=white" alt="ESP32 FreeRTOS"/></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20%7C%20Web-blueviolet.svg" alt="Platform"/>
   <img src="https://img.shields.io/badge/Security-AES--256--CBC-green.svg" alt="Security"/>
-  <img src="https://img.shields.io/badge/Tests-16%2F16%20Passing-brightgreen.svg" alt="Tests"/>
+  <img src="https://img.shields.io/badge/Tests-17%2F17%20Passing-brightgreen.svg" alt="Tests"/>
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-Welcome-brightgreen.svg" alt="PRs Welcome"/></a>
+</p>
+
+<p align="center">
+  <code>autonomous-surface-vessel</code> • <code>river-cleaning</code> • <code>robotics</code> • <code>esp32</code> • <code>flutter-desktop</code> • <code>freertos</code> • <code>water-quality</code> • <code>offline-first</code> • <code>ground-control-station</code> • <code>apple-liquid-glass</code>
 </p>
 
 ---
@@ -244,8 +248,11 @@ Operating on winding rivers with high riverbanks introduces signal occlusion ris
    - When the GCS WebSocket heartbeat drops for $>5\text{s}$, the boat throttles down and holds its current position using PID station-keeping for 30 seconds.
 2. **Stage 1: Breadcrumb Bridge (`BRIDGE_30S`)**:
    - If the connection is not restored within 30 seconds, the boat activates `BRIDGE_30S`, reversing along its last 30 seconds of high-density GPS+compass breadcrumbs to escape local dead ends, bridges, or overhanging trees.
-3. **Stage 2: Curved River Route (`RIVER_ROUTE`)**:
-   - The boat engages the smoothed river water-route waypoints synced adaptively from the GCS before signal loss, steering deterministically around river bends back to the Home Dock.
+3. **Stage 2: Shortest-Path River Water Route (`RIVER_ROUTE`)**:
+   - The boat engages deterministic shortest-path water waypoints synced from GCS:
+     - **2.0m Fine Grid A* Search**: True Euclidean edge weights with a $2.5\text{m}$ riverbank safety buffer and zero centerline bulge, hugging inner curves on 90° bends.
+     - **Theta* / Line-of-Sight String-Pulling**: 1.0m segment sampling eliminates all stairstep wobbles and guarantees straight river stretches have only **2 waypoints** (no 664-waypoint bloat).
+     - **Curve-Only Adaptive Smoothing**: Only inserts intermediate nodes on bends $> 15^\circ$ spaced at 8–12m, strictly capped at $\le 28$ waypoints for microcontroller RAM safety.
 4. **Strict 100m Safety Envelope**:
    - The GCS features a **Home-Screen-Only 100m Limit Toggle**. When active, if the boat crosses the 100m radius from the Home Dock, the boat automatically anchors and initiates RTH return.
 
@@ -253,14 +260,20 @@ Operating on winding rivers with high riverbanks introduces signal occlusion ris
 
 ## 7. Apple Liquid Glass Visual System & 3-Tier UI
 
-The RivSweep GCS interface is built with an edge-to-edge live map canvas (**100% viewport**) and layered floating, translucent **Liquid Glass** panels:
+The RivSweep GCS interface is built with an edge-to-edge live map canvas (**100% viewport**) and layered floating, translucent **Apple Liquid Glass** panels:
 
 - **Liquid Glass Surface Material**:
-  - `BackdropFilter` with `sigmaX: 22.0, sigmaY: 22.0` blur.
-  - Deep smoked obsidian tint (`0xB814181D` @ 72% opacity).
-  - Specular rim lighting with a `1.0px` linear gradient border (`white.withOpacity(0.24)` to `0.05`).
+  - `BackdropFilter` with `sigmaX: 26.0, sigmaY: 26.0` crystal blur.
+  - Deep cool obsidian base tint (`Color(0x520E131B)` — 32% cool slate-black).
+  - Prismatic specular rim lighting with sky-cyan refraction gradient (`white.withOpacity(0.55)` $\to$ `Color(0x387DD3FC)` $\to$ `white.withOpacity(0.28)`).
+  - Concentric corner radii: `26px` outer docks, `16px` inner cards, `999px` telemetry capsules.
   - Interactive Emil Kowalski button feedback: `140ms` spring press scale to `0.97` with haptic feedback.
   - `FontFeature.tabularFigures()` on all telemetry numbers to prevent layout jitter.
+
+- **Vector Catamaran & Home Dock Markers**:
+  - **Top-Down Hydrodynamic Catamaran**: $56\times 56$ vector twin pontoons, live animated conveyor belt chevrons (directional forward/reverse scroll), glowing status core LED, paddle housings with water wake, 38° forward radar sight-cone, and volumetric headlights.
+  - **Shortest-Arc Yaw Rotation**: Continuous $((\text{target} - \text{current} + 540) \pmod{360}) - 180$ shortest-path interpolation, completely eliminating $359^\circ \to 0^\circ$ full-circle spin-around glitch.
+  - **Home Dock Pad**: $34\times 34$ glass target ring with pier "H" icon rendered strictly *underneath* the boat layer.
 
 ### 3-Tier Responsive Layouts
 

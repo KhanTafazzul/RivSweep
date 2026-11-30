@@ -3,15 +3,15 @@ import 'dart:math';
 import 'package:latlong2/latlong.dart';
 import '../models/telemetry.dart';
 
-const LatLng kDefaultRiverCenter = LatLng(26.8592, 80.9535);
+const LatLng kDefaultRiverCenter = LatLng(26.8618, 80.9475);
 
 class DemoService {
   Timer? _demoTimer;
   final StreamController<TelemetryData> _telemetryController = StreamController<TelemetryData>.broadcast();
 
   bool _isActive = false;
-  double _lat = 26.85920;
-  double _lng = 80.95350;
+  double _lat = 26.86180;
+  double _lng = 80.94750;
   double _yaw = 45.0;
   double _speed = 0.65;
   double _turbidity = 24.5;

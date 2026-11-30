@@ -107,9 +107,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
 
     return ListView(
       controller: widget.scrollController,
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 12 : 16,
-        vertical: 12,
+      padding: EdgeInsets.fromLTRB(
+        widget.compact ? 12 : 14,
+        12,
+        widget.compact ? 12 : 14,
+        28,
       ),
       children: [
         // 1. Virtual Claymorphic Joystick
@@ -239,7 +241,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
               ),
               const SizedBox(height: 10),
               SizedBox(
-                height: 48,
+                height: 46,
                 child: Row(
                   children: [
                     _conveyorSegment('REVERSE', Icons.fast_rewind, conveyorState == -1, () => boat.sendConveyor(-1)),
@@ -287,14 +289,17 @@ class _GlassControlDockState extends State<GlassControlDock> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      GestureDetector(
+                      LiquidGlassButton(
                         onTap: () => boat.resetTrim(),
+                        borderRadius: BorderRadius.circular(8),
+                        borderColor: Colors.white12,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         child: const Text(
                           'RESET',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: LiquidGlassTheme.textMuted,
+                            color: LiquidGlassTheme.accentAmberWarn,
                           ),
                         ),
                       ),
@@ -324,12 +329,12 @@ class _GlassControlDockState extends State<GlassControlDock> {
         ),
         const SizedBox(height: 14),
 
-        // 6. Dual 50px Action Cards: ANCHOR HOLD & SET HOME HERE (+ MY DEVICE)
+        // 6. Dual 46px Action Cards: ANCHOR HOLD & SET HOME HERE (+ MY DEVICE)
         Row(
           children: [
             Expanded(
               child: SizedBox(
-                height: 50,
+                height: 46,
                 child: LiquidGlassButton(
                   onTap: () => boat.toggleAnchor(),
                   activeColor: LiquidGlassTheme.accentAmberWarn,
@@ -364,7 +369,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
             const SizedBox(width: 10),
             Expanded(
               child: SizedBox(
-                height: 50,
+                height: 46,
                 child: LiquidGlassButton(
                   onTap: () {
                     final current = LatLng(boat.telemetry.lat, boat.telemetry.lng);
@@ -402,9 +407,9 @@ class _GlassControlDockState extends State<GlassControlDock> {
         ),
         const SizedBox(height: 8),
 
-        // Set Home at Operator Device
+        // Set Home at Operator Device (46px uniform height)
         SizedBox(
-          height: 38,
+          height: 46,
           child: LiquidGlassButton(
             onTap: () {
               final op = DeviceLocationService.instance.currentCoord;
@@ -526,9 +531,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
 
     return ListView(
       controller: widget.scrollController,
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 12 : 16,
-        vertical: 12,
+      padding: EdgeInsets.fromLTRB(
+        widget.compact ? 12 : 14,
+        12,
+        widget.compact ? 12 : 14,
+        28,
       ),
       children: [
         // 1. Tap to Navigate Card
@@ -1135,9 +1142,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
 
     return ListView(
       controller: widget.scrollController,
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 12 : 16,
-        vertical: 12,
+      padding: EdgeInsets.fromLTRB(
+        widget.compact ? 12 : 14,
+        12,
+        widget.compact ? 12 : 14,
+        28,
       ),
       children: [
         if (!hasLive) ...[
@@ -1251,7 +1260,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   ),
                   const SizedBox(width: 8),
                   SizedBox(
-                    height: 48,
+                    height: 44,
                     child: LiquidGlassButton(
                       onTap: () async {
                         final confirm = await showDialog<bool>(
@@ -1279,8 +1288,9 @@ class _GlassControlDockState extends State<GlassControlDock> {
                         }
                       },
                       borderRadius: BorderRadius.circular(12),
-                      borderColor: LiquidGlassTheme.accentCoralDanger,
-                      child: const Text('CLEAR LOGS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCoralDanger)),
+                      backgroundColor: const Color(0x28FF453A),
+                      borderColor: const Color(0xFFFF453A).withOpacity(0.55),
+                      child: const Text('CLEAR LOGS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFFF6961))),
                     ),
                   ),
                 ],

@@ -396,7 +396,12 @@ class _MobileLayoutState extends State<MobileLayout> {
     String? alertText;
     Color alertBg = LiquidGlassTheme.accentCoralDanger;
 
-    if (mission.geofenceBreached) {
+    final bool isRealGeofenceBreach = boat.hasLiveFeed &&
+        mission.geofenceArmed &&
+        mission.geofencePolygon.length >= 3 &&
+        mission.geofenceBreached;
+
+    if (isRealGeofenceBreach) {
       alertText = 'GEOFENCE BREACHED — RTH TRIGGERED';
     } else if (telemetry.mode == 'LOITER') {
       alertText = 'SIGNAL LOST — LOITER HOLD (${boat.loiterSecondsLeft}s)';

@@ -157,8 +157,10 @@ class _DesktopLayoutState extends State<DesktopLayout> {
                     value: gpsText,
                     accentColor: hasLive && telemetry.gpsFix ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
                   ),
-                  const SizedBox(width: 6),
-                  _buildModeBadge(modeText),
+                  if (hasLive && modeText != 'OFFLINE') ...[
+                    const SizedBox(width: 6),
+                    _buildModeBadge(modeText),
+                  ],
 
                   const SizedBox(width: 16),
 
@@ -438,7 +440,12 @@ class _DesktopLayoutState extends State<DesktopLayout> {
     Color alertBg = LiquidGlassTheme.accentCoralDanger;
     IconData alertIcon = Icons.warning_rounded;
 
-    if (mission.geofenceBreached) {
+    final bool isRealGeofenceBreach = boat.hasLiveFeed &&
+        mission.geofenceArmed &&
+        mission.geofencePolygon.length >= 3 &&
+        mission.geofenceBreached;
+
+    if (isRealGeofenceBreach) {
       alertText = 'GEOFENCE BREACHED — AUTO-RTH TRIGGERED';
       alertBg = LiquidGlassTheme.accentCoralDanger;
       alertIcon = Icons.security_update_warning;

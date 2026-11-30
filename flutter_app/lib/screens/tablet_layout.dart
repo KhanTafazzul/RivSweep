@@ -550,7 +550,12 @@ class _TabletLayoutState extends State<TabletLayout> with SingleTickerProviderSt
     Color alertBg = LiquidGlassTheme.accentCoralDanger;
     IconData alertIcon = Icons.warning_rounded;
 
-    if (mission.geofenceBreached) {
+    final bool isRealGeofenceBreach = boat.hasLiveFeed &&
+        mission.geofenceArmed &&
+        mission.geofencePolygon.length >= 3 &&
+        mission.geofenceBreached;
+
+    if (isRealGeofenceBreach) {
       alertText = 'GEOFENCE BREACHED — AUTO-RTH TRIGGERED';
       alertBg = LiquidGlassTheme.accentCoralDanger;
       alertIcon = Icons.security_update_warning;

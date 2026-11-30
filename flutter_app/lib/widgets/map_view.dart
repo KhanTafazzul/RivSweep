@@ -9,6 +9,7 @@ import '../providers/mission_provider.dart';
 import '../services/demo_service.dart';
 import '../services/device_location_service.dart';
 import '../services/river_router_service.dart';
+import 'catamaran_marker.dart';
 import 'liquid_glass.dart';
 
 class RiverMapView extends StatefulWidget {
@@ -651,33 +652,58 @@ class _RiverMapViewState extends State<RiverMapView> {
     if (mission.computedReverseRoute.length >= 2) {
       final isRth = boat.telemetry.mode == 'RTH';
       if (isRth) {
-        // Active RTH: Dynamic split into Green (Cleaned/Completed) & Yellow (Remaining Route)
+        // Active RTH: Dynamic split into Green (Cleaned/Completed) & Amber (Remaining Route)
         final split = RiverRouterService.splitRouteAtBoat(mission.computedReverseRoute, boatPos);
         if (split.completedCleanedPoints.length >= 2) {
+          // 7.0px 22% Outer Glow
+          polylines.add(
+            Polyline(
+              points: split.completedCleanedPoints,
+              strokeWidth: 7.0,
+              color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.22),
+            ),
+          );
+          // 4.5px Solid Inner Route
           polylines.add(
             Polyline(
               points: split.completedCleanedPoints,
               strokeWidth: 4.5,
-              color: const Color(0xFF22C55E), // Vibrant Green = Cleaned / Traveled
+              color: LiquidGlassTheme.accentRiverOlive, // Vibrant Apple Green = Cleaned / Traveled
             ),
           );
         }
         if (split.remainingPoints.length >= 2) {
+          // 7.0px 22% Outer Glow
+          polylines.add(
+            Polyline(
+              points: split.remainingPoints,
+              strokeWidth: 7.0,
+              color: LiquidGlassTheme.accentAmberWarn.withOpacity(0.22),
+            ),
+          );
+          // 4.5px Solid Inner Route
           polylines.add(
             Polyline(
               points: split.remainingPoints,
               strokeWidth: 4.5,
-              color: const Color(0xFFFACC15), // High-contrast Yellow = Remaining Ahead
+              color: LiquidGlassTheme.accentAmberWarn, // High-contrast Amber = Remaining Ahead
             ),
           );
         }
       } else {
-        // Inactive preview: Subtle cyan route
+        // Inactive preview: Sky Cyan route with outer glow
         polylines.add(
           Polyline(
             points: mission.computedReverseRoute,
-            strokeWidth: 2.2,
-            color: const Color(0x994DD0E1),
+            strokeWidth: 7.0,
+            color: LiquidGlassTheme.accentCyanNav.withOpacity(0.22),
+          ),
+        );
+        polylines.add(
+          Polyline(
+            points: mission.computedReverseRoute,
+            strokeWidth: 4.5,
+            color: LiquidGlassTheme.accentCyanNav,
           ),
         );
       }
@@ -836,24 +862,15 @@ class _RiverMapViewState extends State<RiverMapView> {
   ) {
     final markers = <Marker>[];
 
-    // 1. Home Base Marker (Cyan/Green Pin with Flag Icon)
+    // 1. Home Base Marker (Rendered UNDER boat layer: 34x34 glass ring with "H" icon)
     markers.add(
       Marker(
         point: boat.homeCoord,
-        width: 40,
-        height: 40,
-        child: const Tooltip(
-          message: 'Saved Home Dock',
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(Icons.location_on, color: Color(0xFF2F8FA3), size: 40),
-              Positioned(
-                top: 8,
-                child: Icon(Icons.home, color: Colors.white, size: 16),
-              ),
-            ],
-          ),
+        width: 34,
+        height: 34,
+        child: HomeDockPadMarker(
+          size: 34,
+          isArmed: mission.geofenceArmed,
         ),
       ),
     );
@@ -982,329 +999,28 @@ class _RiverMapViewState extends State<RiverMapView> {
       );
     }
 
-    // 6. Catamaran Boat Marker with Forward Headlights, Rear Brake Lights, & Honest Translucent State
-    final hasLive = boat.hasLiveFeed;
-    final isDisconnected = !boat.isConnected;
-    final hazardActive = isDisconnected && _hazardBlink;
-    final headlightsOn = hasLive ? (boat.telemetry.headlights || hazardActive) : false;
-    final brakeLightsOn = hasLive
-        ? (boat.telemetry.brakelights ||
-            boat.telemetry.mode == 'STOP' ||
-            boat.leftMotorPwm < 0 ||
-            boat.rightMotorPwm < 0 ||
-            hazardActive)
-        : false;
-
-    final boatWidget = Transform.rotate(
-      angle: yaw * pi / 180.0,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Canvas: Forward Headlight Beam Cone & Rear Brake Light Wash
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _BoatLightsPainter(
-                hasHeadlights: headlightsOn,
-                hasBrakelights: brakeLightsOn,
-              ),
-            ),
-          ),
-
-          // Catamaran Twin Pontoons Representation
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 8,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E2822),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: const Color(0xFF7FA688), width: 1.8),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Container(
-                width: 8,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E2822),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: const Color(0xFF7FA688), width: 1.8),
-                ),
-              ),
-            ],
-          ),
-
-          // Front Headlight LED Emitters (Tips of twin pontoons)
-          if (headlightsOn) ...[
-            Positioned(
-              top: 24,
-              left: 30,
-              child: Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0xFFFFF59D),
-                      blurRadius: 8,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              top: 24,
-              right: 30,
-              child: Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0xFFFFF59D),
-                      blurRadius: 8,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-
-          // Rear Brake Light LED Emitters (Sterns of twin pontoons)
-          if (brakeLightsOn) ...[
-            Positioned(
-              bottom: 24,
-              left: 29,
-              child: Container(
-                width: 8,
-                height: 5,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(2),
-                  color: const Color(0xFFFF1744),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0xFFFF1744),
-                      blurRadius: 10,
-                      spreadRadius: 3,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 24,
-              right: 29,
-              child: Container(
-                width: 8,
-                height: 5,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(2),
-                  color: const Color(0xFFFF1744),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0xFFFF1744),
-                      blurRadius: 10,
-                      spreadRadius: 3,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ] else ...[
-            Positioned(
-              bottom: 25,
-              left: 30,
-              child: Container(
-                width: 6,
-                height: 3,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(1),
-                  color: const Color(0xFF4A1515),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: 25,
-              right: 30,
-              child: Container(
-                width: 6,
-                height: 3,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(1),
-                  color: const Color(0xFF4A1515),
-                ),
-              ),
-            ),
-          ],
-
-          // Front Conveyor Belt (0.85m Span)
-          Positioned(
-            top: 36,
-            child: Container(
-              width: 36,
-              height: 7,
-              decoration: BoxDecoration(
-                color: boat.telemetry.conveyor == 1
-                    ? const Color(0xFF69F0AE)
-                    : (boat.telemetry.conveyor == -1
-                        ? const Color(0xFFFF5252)
-                        : const Color(0xFF7FA688)),
-                borderRadius: BorderRadius.circular(2),
-                boxShadow: [
-                  if (boat.telemetry.conveyor != 0)
-                    BoxShadow(
-                      color: (boat.telemetry.conveyor == 1 ? const Color(0xFF69F0AE) : const Color(0xFFFF5252)).withOpacity(0.5),
-                      blurRadius: 4,
-                    ),
-                ],
-              ),
-            ),
-          ),
-
-          // Directional Bow Pointer
-          const Positioned(
-            top: 34,
-            child: Icon(Icons.arrow_drop_up, color: Colors.white, size: 18),
-          ),
-        ],
-      ),
-    );
-
+    // 6. Catamaran Boat Marker (Top-down hydrodynamic vector craft)
     markers.add(
       Marker(
         point: boatPos,
-        width: 90,
-        height: 90,
-        child: hasLive
-            ? boatWidget
-            : Opacity(
-                opacity: 0.45,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    boatWidget,
-                    Positioned(
-                      bottom: 0,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF181C20),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFF8E959E), width: 0.8),
-                        ),
-                        child: const Text(
-                          'LAST KNOWN',
-                          style: TextStyle(fontSize: 7.5, fontWeight: FontWeight.bold, color: Colors.white70),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+        width: 96,
+        height: 96,
+        child: CatamaranMapMarker(
+          yaw: yaw,
+          mode: boat.telemetry.mode,
+          conveyorState: boat.telemetry.conveyor,
+          headlights: boat.telemetry.headlights,
+          leftPwm: boat.leftMotorPwm,
+          rightPwm: boat.rightMotorPwm,
+          speed: boat.telemetry.speed,
+          hasLiveFeed: boat.hasLiveFeed,
+          size: 56.0,
+        ),
       ),
     );
 
     return MarkerLayer(markers: markers);
   }
-}
-
-class _BoatLightsPainter extends CustomPainter {
-  final bool hasHeadlights;
-  final bool hasBrakelights;
-
-  _BoatLightsPainter({
-    required this.hasHeadlights,
-    required this.hasBrakelights,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centerX = size.width / 2.0;
-    final centerY = size.height / 2.0;
-
-    // 1. Forward Headlights Beam
-    if (hasHeadlights) {
-      final conePaint = Paint()
-        ..shader = RadialGradient(
-          center: Alignment.bottomCenter,
-          radius: 1.0,
-          colors: const [
-            Color(0xD0FFF9C4),
-            Color(0x70FFF59D),
-            Color(0x20FFF9C4),
-            Color(0x00FFFFFF),
-          ],
-          stops: const [0.0, 0.35, 0.75, 1.0],
-        ).createShader(Rect.fromLTWH(centerX - 42, 0, 84, centerY - 6))
-        ..style = PaintingStyle.fill;
-
-      final conePath = Path()
-        ..moveTo(centerX, centerY - 12)
-        ..lineTo(centerX - 42, 0)
-        ..lineTo(centerX + 42, 0)
-        ..close();
-
-      canvas.drawPath(conePath, conePaint);
-
-      final rayPaint = Paint()
-        ..color = const Color(0xB0FFFDE7)
-        ..strokeWidth = 2.0
-        ..style = PaintingStyle.stroke;
-
-      canvas.drawLine(Offset(centerX - 12, centerY - 18), Offset(centerX - 24, 0), rayPaint);
-      canvas.drawLine(Offset(centerX + 12, centerY - 18), Offset(centerX + 24, 0), rayPaint);
-    } else {
-      final navPaint = Paint()
-        ..color = const Color(0x187FA688)
-        ..style = PaintingStyle.fill;
-
-      final navPath = Path()
-        ..moveTo(centerX, centerY)
-        ..lineTo(centerX - 20, centerY - 28)
-        ..lineTo(centerX + 20, centerY - 28)
-        ..close();
-
-      canvas.drawPath(navPath, navPaint);
-    }
-
-    // 2. Rear Brake Light Wash
-    if (hasBrakelights) {
-      final brakeWashPaint = Paint()
-        ..shader = RadialGradient(
-          center: Alignment.topCenter,
-          radius: 0.95,
-          colors: const [
-            Color(0x95FF1744),
-            Color(0x40D50000),
-            Color(0x00FF1744),
-          ],
-          stops: const [0.0, 0.5, 1.0],
-        ).createShader(Rect.fromLTWH(centerX - 35, centerY + 18, 70, size.height - (centerY + 18)))
-        ..style = PaintingStyle.fill;
-
-      final brakeWashPath = Path()
-        ..moveTo(centerX - 16, centerY + 18)
-        ..lineTo(centerX - 34, size.height)
-        ..lineTo(centerX + 34, size.height)
-        ..lineTo(centerX + 16, centerY + 18)
-        ..close();
-
-      canvas.drawPath(brakeWashPath, brakeWashPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BoatLightsPainter oldDelegate) =>
-      oldDelegate.hasHeadlights != hasHeadlights ||
-      oldDelegate.hasBrakelights != hasBrakelights;
 }
 
 class _OfflineGridPainter extends CustomPainter {
