@@ -14,6 +14,57 @@ void main() async {
     debugPrint('FLUTTER ERROR: ${details.exception}');
   };
 
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Container(
+      color: const Color(0xFF0B0E12),
+      padding: const EdgeInsets.all(24),
+      alignment: Alignment.center,
+      child: Material(
+        color: Colors.transparent,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 28),
+                  SizedBox(width: 10),
+                  Text(
+                    'RivSweep UI Render Error',
+                    style: TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                details.exceptionAsString(),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                details.stack?.toString() ?? '',
+                style: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  };
+
   try {
     // Initialize SQLite (supports Windows/Linux/macOS FFI + Android native)
     await DatabaseService.instance.init();

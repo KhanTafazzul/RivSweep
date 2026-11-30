@@ -31,9 +31,28 @@ class DatabaseService {
     return _database!;
   }
 
+  Future<String> _getStorageDirectory() async {
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      final userProfile = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '.';
+      final dir = Directory(p.join(userProfile, 'Documents'));
+      if (!dir.existsSync()) {
+        try {
+          dir.createSync(recursive: true);
+        } catch (_) {}
+      }
+      return dir.path;
+    }
+    try {
+      final docsDir = await getApplicationDocumentsDirectory();
+      return docsDir.path;
+    } catch (_) {
+      return '.';
+    }
+  }
+
   Future<Database> _initDatabase() async {
-    final docsDir = await getApplicationDocumentsDirectory();
-    final dbPath = p.join(docsDir.path, 'river_boat_logs.db');
+    final dirPath = await _getStorageDirectory();
+    final dbPath = p.join(dirPath, 'river_boat_logs.db');
 
     return await openDatabase(
       dbPath,
@@ -192,15 +211,21 @@ class DatabaseService {
 
     final csvContent = const ListToCsvConverter().convert(rows);
 
-    Directory? exportDir;
+    String exportDirPath;
     if (!kIsWeb && Platform.isAndroid) {
-      exportDir = await getExternalStorageDirectory();
+      try {
+        final extDir = await getExternalStorageDirectory();
+        exportDirPath = extDir?.path ?? await _getStorageDirectory();
+      } catch (_) {
+        exportDirPath = await _getStorageDirectory();
+      }
+    } else {
+      exportDirPath = await _getStorageDirectory();
     }
-    exportDir ??= await getApplicationDocumentsDirectory();
 
     final dateStr = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
     final fileName = 'River_Log_$dateStr.csv';
-    final filePath = p.join(exportDir.path, fileName);
+    final filePath = p.join(exportDirPath, fileName);
 
     final file = File(filePath);
     await file.writeAsString(csvContent);
