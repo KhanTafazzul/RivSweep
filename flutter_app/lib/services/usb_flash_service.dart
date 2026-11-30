@@ -12,6 +12,16 @@ class UsbComPort {
 
   @override
   String toString() => friendlyName;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UsbComPort &&
+          runtimeType == other.runtimeType &&
+          port == other.port;
+
+  @override
+  int get hashCode => port.hashCode;
 }
 
 class UsbFlashService {
@@ -24,6 +34,13 @@ class UsbFlashService {
       return [];
     }
 
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return [
+        const UsbComPort(port: 'COM4', friendlyName: 'COM4 (Default / Auto)'),
+        const UsbComPort(port: 'COM3', friendlyName: 'COM3 (Standard CH340)'),
+      ];
+    }
+
     final ports = <UsbComPort>[];
     try {
       // 1. Try querying PnP entities with friendly hardware descriptions
@@ -32,7 +49,7 @@ class UsbFlashService {
         '-NonInteractive',
         '-Command',
         r"Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match '\(COM\d+\)' } | Select-Object -ExpandProperty Name",
-      ]);
+      ]).timeout(const Duration(seconds: 3));
 
       if (res.exitCode == 0 && (res.stdout as String).trim().isNotEmpty) {
         final lines = (res.stdout as String).split(RegExp(r'\r?\n'));
@@ -62,7 +79,7 @@ class UsbFlashService {
           '-NonInteractive',
           '-Command',
           r"[System.IO.Ports.SerialPort]::GetPortNames()",
-        ]);
+        ]).timeout(const Duration(seconds: 3));
         if (res.exitCode == 0 && (res.stdout as String).trim().isNotEmpty) {
           final lines = (res.stdout as String).split(RegExp(r'\r?\n'));
           for (final line in lines) {

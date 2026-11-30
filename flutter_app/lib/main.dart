@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,19 +10,34 @@ import 'screens/home_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Catch synchronous and framework build errors
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
-    debugPrint('FLUTTER ERROR: ${details.exception}');
+    debugPrint('[FLUTTER FRAMEWORK ERROR] ${details.exception}');
+  };
+
+  // Catch asynchronous and platform channel errors
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('[PLATFORM ASYNC ERROR] $error\n$stack');
+    return true; // Handled, prevent app crash
   };
 
   ErrorWidget.builder = (FlutterErrorDetails details) {
-    return Container(
-      color: const Color(0xFF0B0E12),
-      padding: const EdgeInsets.all(24),
-      alignment: Alignment.center,
-      child: Material(
-        color: Colors.transparent,
-        child: SingleChildScrollView(
+    return Material(
+      color: const Color(0xFF0F172A),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 400),
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.redAccent.withOpacity(0.5), width: 1.5),
+            boxShadow: const [
+              BoxShadow(color: Colors.black54, blurRadius: 20, offset: Offset(0, 10)),
+            ],
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,31 +47,40 @@ void main() async {
                   Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 28),
                   SizedBox(width: 10),
                   Text(
-                    'RivSweep UI Render Error',
+                    'RivSweep UI Render Notice',
                     style: TextStyle(
                       color: Colors.redAccent,
-                      fontSize: 18,
+                      fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              SelectableText(
-                details.exceptionAsString(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontFamily: 'monospace',
-                ),
-              ),
-              const SizedBox(height: 12),
-              SelectableText(
-                details.stack?.toString() ?? '',
-                style: const TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontSize: 11,
-                  fontFamily: 'monospace',
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        details.exceptionAsString(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SelectableText(
+                        details.stack?.toString() ?? '',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

@@ -13,19 +13,26 @@ class ConnectionModal extends StatefulWidget {
   const ConnectionModal({super.key});
 
   static Future<void> show(BuildContext context) async {
-    final isDesktop = MediaQuery.of(context).size.width >= 600;
+    final size = MediaQuery.of(context).size;
+    final isDesktop = size.width >= 600;
     if (isDesktop) {
       await showDialog(
         context: context,
-        builder: (ctx) => const Dialog(
+        builder: (ctx) => Dialog(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          insetPadding: EdgeInsets.all(20),
-          child: SizedBox(
-            width: 520,
-            child: LiquidGlassContainer(
+          insetPadding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: (size.height - 40).clamp(400.0, 720.0),
+            ),
+            child: const LiquidGlassContainer(
               borderRadius: BorderRadius.all(Radius.circular(24)),
-              child: ConnectionModal(),
+              child: SingleChildScrollView(
+                physics: BouncingScrollPhysics(),
+                child: ConnectionModal(),
+              ),
             ),
           ),
         ),

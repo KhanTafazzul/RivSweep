@@ -154,7 +154,10 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   @override
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
-    final isDesktop = MediaQuery.of(context).size.width >= 750;
+    final size = MediaQuery.of(context).size;
+    final isDesktop = size.width >= 750;
+    final dialogWidth = isDesktop ? 720.0 : (size.width - 32.0).clamp(320.0, 720.0);
+    final dialogHeight = (size.height - (isDesktop ? 80.0 : 40.0)).clamp(480.0, 680.0);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -166,10 +169,10 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
         borderRadius: BorderRadius.circular(24),
         padding: const EdgeInsets.all(20),
         customBorderColor: Colors.white.withOpacity(0.18),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720, maxHeight: 680),
+        child: SizedBox(
+          width: dialogWidth,
+          height: dialogHeight,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
               // Top Bar & Logo
               Row(
@@ -423,7 +426,9 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                   child: DropdownButton<UsbComPort>(
                     isExpanded: true,
                     dropdownColor: const Color(0xFF1B2228),
-                    value: _selectedPort,
+                    value: _ports.any((p) => p.port == _selectedPort?.port)
+                        ? _ports.firstWhere((p) => p.port == _selectedPort?.port)
+                        : (_ports.isNotEmpty ? _ports.first : null),
                     items: _ports.map((p) => DropdownMenuItem(
                       value: p,
                       child: Text(
