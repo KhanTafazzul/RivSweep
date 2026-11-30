@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,15 +8,16 @@ import 'package:flutter/services.dart';
 // ====================================================================
 
 class LiquidGlassTheme {
-  // Surface Colors
-  static const Color glassCanvasBg = Color(0xFF0B0E12);
-  static const Color glassSurfacePrimary = Color(0xB814181D); // 72% obsidian
-  static const Color glassSurfaceElevated = Color(0xC71E242C); // 78% elevated
-  static const Color glassSurfaceLight = Color(0xCCEEF2F6); // Light map mode
+  // Surface Colors (Authentic iOS / macOS Control Center)
+  static const Color glassCanvasBg = Color(0xFF090D12);
+  static const Color glassSmokedDark = Color(0x2E161B22); // 18% smoked glass
+  static const Color glassFrostedLight = Color(0x88F8FAFC); // 53% frosted white
+  static const Color glassSurfacePrimary = Color(0xCC12161D); // fallback base
+  static const Color glassSurfaceElevated = Color(0xDE1A2029);
 
   // Accent Colors
   static const Color accentRiverOlive = Color(0xFF7CE0A3);
-  static const Color accentRiverOliveDark = Color(0xFF68B984);
+  static const Color accentRiverOliveDark = Color(0xFF5CB881);
   static const Color accentCyanNav = Color(0xFF38BDF8);
   static const Color accentAmberWarn = Color(0xFFFBBF24);
   static const Color accentCoralDanger = Color(0xFFF87171);
@@ -26,12 +26,41 @@ class LiquidGlassTheme {
   static const Color textPrimary = Color(0xFFF8FAFC);
   static const Color textSecondary = Color(0xFF94A3B8);
   static const Color textMuted = Color(0xFF64748B);
+  static const Color textLightMode = Color(0xFF0F172A);
 
-  // Border & Rim Highlight
-  static Color glassRimTop(double alpha) => Colors.white.withOpacity(alpha);
-  static Color glassRimBottom(double alpha) => Colors.white.withOpacity(alpha * 0.2);
+  // Apple Specular Rim Lighting Gradient
+  static const LinearGradient specularRimGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      Color(0x94FFFFFF), // 58% White at top-left
+      Color(0x1AFFFFFF), // 10% White
+      Color(0x0FFFFFFF), // 6% White
+      Color(0x52FFFFFF), // 32% White at bottom-right
+    ],
+  );
 
-  // Typography Scale (SF-Pro Inspired with tabular numbers)
+  // Concentric Squircle Radii
+  static const BorderRadius radiusOuterPanel = BorderRadius.all(Radius.circular(28));
+  static const BorderRadius radiusInnerCard = BorderRadius.all(Radius.circular(18));
+  static const BorderRadius radiusCapsule = BorderRadius.all(Radius.circular(999));
+
+  // Soft Ambient Contact Shadow
+  static List<BoxShadow> get ambientShadow => [
+        const BoxShadow(
+          color: Color(0x3D000000),
+          blurRadius: 32.0,
+          spreadRadius: 0.0,
+          offset: Offset(0, 12),
+        ),
+        BoxShadow(
+          color: Colors.white.withOpacity(0.05),
+          blurRadius: 1.0,
+          spreadRadius: 0.5,
+        ),
+      ];
+
+  // Typography Scale with Tabular Figures
   static const TextStyle appTitle = TextStyle(
     fontSize: 16,
     fontWeight: FontWeight.w700,
@@ -43,11 +72,12 @@ class LiquidGlassTheme {
     fontSize: 11,
     fontWeight: FontWeight.w700,
     letterSpacing: 1.1,
+    fontFeatures: [FontFeature.tabularFigures()],
     color: textSecondary,
   );
 
   static const TextStyle cardTitle = TextStyle(
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.1,
     color: textPrimary,
@@ -61,27 +91,240 @@ class LiquidGlassTheme {
   );
 
   static const TextStyle buttonLabel = TextStyle(
-    fontSize: 13.5,
+    fontSize: 13.0,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.2,
+    fontFeatures: [FontFeature.tabularFigures()],
     color: textPrimary,
   );
 
   static const TextStyle telemetryReadout = TextStyle(
-    fontSize: 13.5,
+    fontSize: 13.0,
     fontWeight: FontWeight.w600,
     fontFeatures: [FontFeature.tabularFigures()],
     color: textPrimary,
   );
 
-  // Motion Curves
+  // Emil Kowalski Motion Tokens
   static const Curve springCurve = Curves.easeOutCubic;
-  static const Duration fastMotion = Duration(milliseconds: 140);
-  static const Duration regularMotion = Duration(milliseconds: 200);
+  static const Duration fastMotion = Duration(milliseconds: 150);
+  static const Duration regularMotion = Duration(milliseconds: 220);
 }
 
 // ====================================================================
-// 2. REUSABLE LIQUID GLASS CONTAINER
+// 2. LIQUID GLASS SCOPE (PREVENTS NESTED BACKDROP FILTER CRASHES)
+// ====================================================================
+
+class LiquidGlassScope extends InheritedWidget {
+  final bool hasParentBlur;
+
+  const LiquidGlassScope({
+    super.key,
+    required this.hasParentBlur,
+    required super.child,
+  });
+
+  static bool of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<LiquidGlassScope>();
+    return scope?.hasParentBlur ?? false;
+  }
+
+  @override
+  bool updateShouldNotify(LiquidGlassScope oldWidget) =>
+      oldWidget.hasParentBlur != hasParentBlur;
+}
+
+// ====================================================================
+// 3. GRADIENT BORDER PAINTER (SPECULAR RIM LIGHTING)
+// ====================================================================
+
+class _GradientBorderPainter extends CustomPainter {
+  final BorderRadius borderRadius;
+  final Gradient gradient;
+  final double borderWidth;
+
+  _GradientBorderPainter({
+    required this.borderRadius,
+    required this.gradient,
+    required this.borderWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || borderWidth <= 0) return;
+    final rect = Offset.zero & size;
+    final rrect = borderRadius.toRRect(rect).deflate(borderWidth / 2);
+    final paint = Paint()
+      ..shader = gradient.createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = borderWidth;
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(_GradientBorderPainter oldDelegate) =>
+      oldDelegate.borderRadius != borderRadius ||
+      oldDelegate.gradient != gradient ||
+      oldDelegate.borderWidth != borderWidth;
+}
+
+// ====================================================================
+// 4. AUTHENTIC APPLE LIQUID GLASS SURFACE
+// ====================================================================
+
+enum LiquidGlassKind {
+  outerPanel, // 28px squircle
+  card, // 18px squircle
+  capsule, // 999px pill
+}
+
+class LiquidGlassSurface extends StatelessWidget {
+  final Widget child;
+  final double? width;
+  final double? height;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final BorderRadius? borderRadius;
+  final LiquidGlassKind kind;
+  final double blur;
+  final Color? tintColor;
+  final bool isLightMode;
+  final double borderWidth;
+  final Gradient? customBorderGradient;
+  final Color? customSolidBorder;
+  final List<BoxShadow>? boxShadow;
+  final Clip clipBehavior;
+
+  const LiquidGlassSurface({
+    super.key,
+    required this.child,
+    this.width,
+    this.height,
+    this.padding,
+    this.margin,
+    this.borderRadius,
+    this.kind = LiquidGlassKind.outerPanel,
+    this.blur = 28.0,
+    this.tintColor,
+    this.isLightMode = false,
+    this.borderWidth = 1.0,
+    this.customBorderGradient,
+    this.customSolidBorder,
+    this.boxShadow,
+    this.clipBehavior = Clip.antiAlias,
+  });
+
+  BorderRadius _resolveRadius() {
+    if (borderRadius != null) return borderRadius!;
+    switch (kind) {
+      case LiquidGlassKind.outerPanel:
+        return LiquidGlassTheme.radiusOuterPanel;
+      case LiquidGlassKind.card:
+        return LiquidGlassTheme.radiusInnerCard;
+      case LiquidGlassKind.capsule:
+        return LiquidGlassTheme.radiusCapsule;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveRadius = _resolveRadius();
+    final effectiveShadow = boxShadow ?? LiquidGlassTheme.ambientShadow;
+
+    // Detect if we are already inside a blurred surface to prevent nested blur stalls
+    final hasParentBlur = LiquidGlassScope.of(context);
+    final shouldApplyBlur = !hasParentBlur && blur > 0;
+
+    // Glass tint + vertical sheen gradient
+    final baseTint = tintColor ??
+        (isLightMode ? LiquidGlassTheme.glassFrostedLight : LiquidGlassTheme.glassSmokedDark);
+
+    final sheenGradient = isLightMode
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withOpacity(0.35),
+              Colors.white.withOpacity(0.12),
+            ],
+          )
+        : LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withOpacity(0.14),
+              Colors.white.withOpacity(0.03),
+            ],
+          );
+
+    final effectiveBorderGradient = customBorderGradient ??
+        (customSolidBorder == null ? LiquidGlassTheme.specularRimGradient : null);
+
+    Widget surfaceContent = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: baseTint,
+        gradient: sheenGradient,
+        borderRadius: effectiveRadius,
+      ),
+      child: child,
+    );
+
+    if (customSolidBorder != null) {
+      surfaceContent = Container(
+        decoration: BoxDecoration(
+          borderRadius: effectiveRadius,
+          border: Border.all(color: customSolidBorder!, width: borderWidth),
+        ),
+        child: surfaceContent,
+      );
+    } else if (effectiveBorderGradient != null) {
+      surfaceContent = CustomPaint(
+        foregroundPainter: _GradientBorderPainter(
+          borderRadius: effectiveRadius,
+          gradient: effectiveBorderGradient,
+          borderWidth: borderWidth,
+        ),
+        child: surfaceContent,
+      );
+    }
+
+    Widget glassStack;
+    if (shouldApplyBlur) {
+      glassStack = ClipRRect(
+        borderRadius: effectiveRadius,
+        clipBehavior: clipBehavior,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: surfaceContent,
+        ),
+      );
+    } else {
+      glassStack = ClipRRect(
+        borderRadius: effectiveRadius,
+        clipBehavior: clipBehavior,
+        child: surfaceContent,
+      );
+    }
+
+    return LiquidGlassScope(
+      hasParentBlur: true,
+      child: Container(
+        width: width,
+        height: height,
+        margin: margin,
+        decoration: BoxDecoration(
+          borderRadius: effectiveRadius,
+          boxShadow: effectiveShadow,
+        ),
+        child: glassStack,
+      ),
+    );
+  }
+}
+
+// ====================================================================
+// 5. BACKWARD-COMPATIBLE LIQUID GLASS CONTAINER
 // ====================================================================
 
 class LiquidGlassContainer extends StatelessWidget {
@@ -107,7 +350,7 @@ class LiquidGlassContainer extends StatelessWidget {
     this.padding,
     this.margin,
     this.borderRadius = const BorderRadius.all(Radius.circular(20)),
-    this.blur = 22.0,
+    this.blur = 28.0,
     this.backgroundColor,
     this.borderWidth = 1.0,
     this.rimOpacity = 0.24,
@@ -118,57 +361,25 @@ class LiquidGlassContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveShadow = boxShadow ??
-        [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.35),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ];
-
-    final effectiveBg = backgroundColor ?? LiquidGlassTheme.glassSurfacePrimary;
-    final bool enableBackdropBlur = !kIsWeb && !Platform.isWindows;
-
-    final Widget glassContent = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: enableBackdropBlur ? effectiveBg : (backgroundColor ?? const Color(0xF2161A20)),
-        borderRadius: borderRadius,
-        border: customBorderColor != null
-            ? Border.all(color: customBorderColor!, width: borderWidth)
-            : Border.all(
-                color: Colors.white.withOpacity(rimOpacity),
-                width: borderWidth,
-              ),
-      ),
-      child: child,
-    );
-
-    return Container(
+    return LiquidGlassSurface(
       width: width,
       height: height,
+      padding: padding,
       margin: margin,
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: effectiveShadow,
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        clipBehavior: clipBehavior,
-        child: enableBackdropBlur
-            ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                child: glassContent,
-              )
-            : glassContent,
-      ),
+      borderRadius: borderRadius,
+      blur: blur,
+      tintColor: backgroundColor,
+      borderWidth: borderWidth,
+      customSolidBorder: customBorderColor,
+      boxShadow: boxShadow,
+      clipBehavior: clipBehavior,
+      child: child,
     );
   }
 }
 
 // ====================================================================
-// 3. INTERACTIVE LIQUID GLASS BUTTON / PILL (EMIL KOWALSKI CRAFT)
+// 6. INTERACTIVE LIQUID GLASS BUTTON / PILL (EMIL KOWALSKI CRAFT)
 // ====================================================================
 
 class LiquidGlassButton extends StatefulWidget {
@@ -228,8 +439,8 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
   @override
   Widget build(BuildContext context) {
     final disableAnim = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    // Emil Kowalski physics: 0.97 scale on press, 150ms spring curve
     final scale = (disableAnim || !_isPressed) ? 1.0 : 0.97;
-    final rimOpacity = (_isHovered || _isPressed) ? 0.36 : (widget.isSelected ? 0.32 : 0.20);
 
     Color bg;
     if (widget.isSelected && widget.activeColor != null) {
@@ -247,20 +458,19 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
       scale: scale,
       duration: LiquidGlassTheme.fastMotion,
       curve: LiquidGlassTheme.springCurve,
-      child: LiquidGlassContainer(
+      child: LiquidGlassSurface(
         width: widget.width,
         height: widget.height,
         borderRadius: widget.borderRadius,
         padding: widget.padding,
-        backgroundColor: bg,
-        customBorderColor: borderCol,
-        rimOpacity: rimOpacity,
+        tintColor: bg,
+        customSolidBorder: borderCol,
         blur: 16.0,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(_isPressed ? 0.15 : 0.28),
-            blurRadius: _isPressed ? 8 : 16,
-            offset: Offset(0, _isPressed ? 2 : 5),
+            color: Colors.black.withOpacity(_isPressed ? 0.12 : (_isHovered ? 0.35 : 0.25)),
+            blurRadius: _isPressed ? 6 : (_isHovered ? 20 : 14),
+            offset: Offset(0, _isPressed ? 1 : 4),
           ),
         ],
         child: widget.child,
@@ -288,7 +498,7 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
 }
 
 // ====================================================================
-// 4. APPLE-STYLE SLIDING SEGMENTED GLASS TAB BAR
+// 7. APPLE-STYLE SLIDING SEGMENTED GLASS TAB BAR
 // ====================================================================
 
 class LiquidGlassSegmentedBar extends StatelessWidget {
@@ -313,7 +523,7 @@ class LiquidGlassSegmentedBar extends StatelessWidget {
       height: height,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0xB80E1216),
+        color: const Color(0x3312171F),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: Colors.white.withOpacity(0.12),
@@ -337,7 +547,7 @@ class LiquidGlassSegmentedBar extends StatelessWidget {
                   color: isSelected ? const Color(0xFF1E2822) : Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                   border: isSelected
-                      ? Border.all(color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.6), width: 1.2)
+                      ? Border.all(color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.7), width: 1.2)
                       : null,
                   boxShadow: isSelected
                       ? [
@@ -371,6 +581,7 @@ class LiquidGlassSegmentedBar extends StatelessWidget {
                             fontSize: 12,
                             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                             letterSpacing: 0.6,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                             color: isSelected
                                 ? Colors.white
                                 : LiquidGlassTheme.textSecondary,
@@ -390,7 +601,7 @@ class LiquidGlassSegmentedBar extends StatelessWidget {
 }
 
 // ====================================================================
-// 5. HONEST TELEMETRY CAPSULE (TABULAR FIGURES)
+// 8. HONEST TELEMETRY CAPSULE (TABULAR FIGURES)
 // ====================================================================
 
 class LiquidGlassTelemetryCapsule extends StatelessWidget {
@@ -455,6 +666,7 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
                 style: LiquidGlassTheme.telemetryReadout.copyWith(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: isAlert ? LiquidGlassTheme.accentCoralDanger : Colors.white,
                 ),
               ),
@@ -478,7 +690,7 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
 }
 
 // ====================================================================
-// 6. DYNAMIC STATE-SYNCED ACTION PILLS (STOP <-> START & RTH)
+// 9. DYNAMIC STATE-SYNCED ACTION PILLS (STOP <-> START & RTH)
 // ====================================================================
 
 class DynamicStopStartPill extends StatelessWidget {
@@ -528,6 +740,7 @@ class DynamicStopStartPill extends StatelessWidget {
                 fontWeight: FontWeight.w900,
                 color: color,
                 letterSpacing: 0.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -582,6 +795,7 @@ class DynamicRthPill extends StatelessWidget {
                 fontWeight: FontWeight.bold,
                 color: color,
                 letterSpacing: 0.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],

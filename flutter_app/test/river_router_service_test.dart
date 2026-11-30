@@ -34,21 +34,88 @@ void main() {
       expect(split.remainingPoints.length, greaterThanOrEqualTo(2));
       expect(split.remainingPoints.last.latitude, closeTo(26.854, 0.0001));
     });
+  });
 
-    test('Computes curved river route between two endpoints', () {
-      const start = LatLng(26.850, 80.950);
-      const end = LatLng(26.860, 80.960);
+  group('RiverRouterService - computeWaterRoute', () {
+    test('Direct route in open water has dense uniform spacing <= 3.0m', () {
+      const start = LatLng(26.8592, 80.9535);
+      const end = LatLng(26.8592, 80.9537); // ~19.8 meters away
 
-      final curvedRoute = RiverRouterService.computeCurvedRiverRoute(
+      final route = RiverRouterService.computeWaterRoute(
         startBoat: start,
         targetHome: end,
       );
 
-      expect(curvedRoute.length, greaterThanOrEqualTo(2));
-      expect(curvedRoute.first.latitude, equals(start.latitude));
-      expect(curvedRoute.first.longitude, equals(start.longitude));
-      expect(curvedRoute.last.latitude, equals(end.latitude));
-      expect(curvedRoute.last.longitude, equals(end.longitude));
+      expect(route.length, greaterThan(2));
+      expect(route.first.latitude, equals(start.latitude));
+      expect(route.first.longitude, equals(start.longitude));
+      expect(route.last.latitude, equals(end.latitude));
+      expect(route.last.longitude, equals(end.longitude));
+
+      // Verify uniform spacing <= 3.0 meters
+      for (int i = 0; i < route.length - 1; i++) {
+        final stepM = RiverRouterService.haversineMeters(route[i], route[i + 1]);
+        expect(stepM, lessThanOrEqualTo(3.05));
+      }
+
+      // Verify shortest distance without perpendicular detour
+      double totalDist = 0.0;
+      for (int i = 0; i < route.length - 1; i++) {
+        totalDist += RiverRouterService.haversineMeters(route[i], route[i + 1]);
+      }
+      final directDist = RiverRouterService.haversineMeters(start, end);
+      expect(totalDist, closeTo(directDist, 0.5)); // No detour!
+    });
+
+    test('L-shaped river bend routes around corner and respects bank buffer', () {
+      // Create an L-shaped water corridor polygon:
+      // Vertical segment from (0,0) to (0, 30m), then horizontal from (0,30m) to (30m, 30m)
+      const refLat = 26.8592;
+      const refLng = 80.9535;
+
+      // Local 10m-wide L-corridor
+      final polygon = [
+        const LatLng(refLat, refLng),
+        const LatLng(refLat + 0.0004, refLng),
+        const LatLng(refLat + 0.0004, refLng + 0.0004),
+        const LatLng(refLat + 0.0003, refLng + 0.0004),
+        const LatLng(refLat + 0.0003, refLng + 0.0001),
+        const LatLng(refLat, refLng + 0.0001),
+      ];
+
+      const start = LatLng(refLat + 0.00005, refLng + 0.00005);
+      const home = LatLng(refLat + 0.00035, refLng + 0.00035);
+
+      final route = RiverRouterService.computeWaterRoute(
+        startBoat: start,
+        targetHome: home,
+        safePolygon: polygon,
+      );
+
+      expect(route.length, greaterThan(2));
+      expect(route.first.latitude, equals(start.latitude));
+      expect(route.last.latitude, equals(home.latitude));
+
+      // Each point in route must be safe
+      for (final pt in route) {
+        expect(RiverRouterService.isPointInPolygon(pt, polygon), isTrue);
+      }
+    });
+
+    test('clampForEsp32 reduces dense route to <= 20 points while retaining endpoints', () {
+      const start = LatLng(26.850, 80.950);
+      const end = LatLng(26.852, 80.950); // ~222 meters -> ~75 dense waypoints
+
+      final dense = RiverRouterService.computeWaterRoute(
+        startBoat: start,
+        targetHome: end,
+      );
+      expect(dense.length, greaterThan(25));
+
+      final esp32Route = RiverRouterService.clampForEsp32(dense, maxPoints: 20);
+      expect(esp32Route.length, lessThanOrEqualTo(20));
+      expect(esp32Route.first.latitude, equals(start.latitude));
+      expect(esp32Route.last.latitude, equals(end.latitude));
     });
   });
 }

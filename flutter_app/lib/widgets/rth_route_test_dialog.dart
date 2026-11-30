@@ -33,9 +33,9 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
         _boatPoint = null;
         _routePoints = [];
       } else if (_boatPoint == null) {
-        // Step 2: Set Boat Position & Generate Route
+        // Step 2: Set Boat Position & Generate Shortest Water Route
         _boatPoint = point;
-        _routePoints = RiverRouterService.computeCurvedRiverRoute(
+        _routePoints = RiverRouterService.computeWaterRoute(
           startBoat: _boatPoint!,
           targetHome: _homePoint!,
           waterBreadcrumbs: mission.waterBreadcrumbs,
@@ -68,7 +68,8 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
   }
 
   String _generateJsonPayload(int seq) {
-    final pts = _routePoints.map((p) => [
+    final esp32Pts = RiverRouterService.clampForEsp32(_routePoints, maxPoints: RiverRouterService.kMaxRoutePoints);
+    final pts = esp32Pts.map((p) => [
       double.parse(p.latitude.toStringAsFixed(6)),
       double.parse(p.longitude.toStringAsFixed(6)),
     ]).toList();
@@ -528,10 +529,14 @@ class _RthRouteTestDialogState extends State<RthRouteTestDialog> {
                     onTap: _routePoints.length >= 2
                         ? () {
                             HapticFeedback.mediumImpact();
-                            boat.syncRthRoute(mission.rthSeq + 1, _routePoints);
+                            final esp32Route = RiverRouterService.clampForEsp32(
+                              _routePoints,
+                              maxPoints: RiverRouterService.kMaxRoutePoints,
+                            );
+                            boat.syncRthRoute(mission.rthSeq + 1, esp32Route);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Sent ${_routePoints.length} river waypoints to ESP32.'),
+                                content: Text('Sent ${esp32Route.length} river waypoints to ESP32 (${_routePoints.length} dense path points).'),
                                 backgroundColor: const Color(0xFF14181D),
                               ),
                             );

@@ -447,7 +447,8 @@ class MissionProvider extends ChangeNotifier {
         // Compute fresh route and flush to ESP32 immediately
         _recomputeReverseRoute(boatPos, boat.homeCoord);
         _rthSeq++;
-        boat.syncRthRoute(_rthSeq, _computedReverseRoute);
+        final esp32Route = RiverRouterService.clampForEsp32(_computedReverseRoute, maxPoints: RiverRouterService.kMaxRoutePoints);
+        boat.syncRthRoute(_rthSeq, esp32Route);
         boat.setMode('ANCHOR');
         _lastSyncTime = DateTime.now();
         _rthSyncStatus = 'LIMIT REACHED • AUTO-ANCHORED';
@@ -500,9 +501,10 @@ class MissionProvider extends ChangeNotifier {
           _recomputeReverseRoute(boatPos, boat.homeCoord);
         }
         _rthSeq++;
-        boat.syncRthRoute(_rthSeq, _computedReverseRoute);
+        final esp32Route = RiverRouterService.clampForEsp32(_computedReverseRoute, maxPoints: RiverRouterService.kMaxRoutePoints);
+        boat.syncRthRoute(_rthSeq, esp32Route);
         _lastSyncTime = now;
-        _rthSyncStatus = '$stateLabel (Seq #$_rthSeq, ${_computedReverseRoute.length} pts)';
+        _rthSyncStatus = '$stateLabel (Seq #$_rthSeq, ${esp32Route.length} pts)';
         notifyListeners();
       }
     }
@@ -546,9 +548,9 @@ class MissionProvider extends ChangeNotifier {
   }
 
   void _recomputeReverseRoute(LatLng boatPos, LatLng homePos) {
-    _computedReverseRoute = RiverRouterService.computeReverseRoute(
-      boatPos: boatPos,
-      homePos: homePos,
+    _computedReverseRoute = RiverRouterService.computeWaterRoute(
+      startBoat: boatPos,
+      targetHome: homePos,
       waterBreadcrumbs: _waterBreadcrumbs,
       safePolygon: _geofencePolygon.length >= 3 ? _geofencePolygon : null,
     );
@@ -559,9 +561,10 @@ class MissionProvider extends ChangeNotifier {
     final boatPos = LatLng(boat.telemetry.lat, boat.telemetry.lng);
     _recomputeReverseRoute(boatPos, boat.homeCoord);
     _rthSeq++;
-    boat.syncRthRoute(_rthSeq, _computedReverseRoute);
+    final esp32Route = RiverRouterService.clampForEsp32(_computedReverseRoute, maxPoints: RiverRouterService.kMaxRoutePoints);
+    boat.syncRthRoute(_rthSeq, esp32Route);
     _lastSyncTime = DateTime.now();
-    _rthSyncStatus = 'MANUAL SYNC (Seq #$_rthSeq, ${_computedReverseRoute.length} pts)';
+    _rthSyncStatus = 'MANUAL SYNC (Seq #$_rthSeq, ${esp32Route.length} pts)';
     notifyListeners();
   }
 
