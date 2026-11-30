@@ -9,6 +9,16 @@
   <i>Engineered for offline-first autonomous river cleaning, plastic debris recovery, and environmental water quality mapping.</i>
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
+  <a href="https://flutter.dev"><img src="https://img.shields.io/badge/Flutter-3.22+-02569B?logo=flutter&logoColor=white" alt="Flutter"/></a>
+  <a href="https://www.espressif.com/"><img src="https://img.shields.io/badge/ESP32-FreeRTOS-E7352C?logo=espressif&logoColor=white" alt="ESP32 FreeRTOS"/></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android%20%7C%20Web-blueviolet.svg" alt="Platform"/>
+  <img src="https://img.shields.io/badge/Security-AES--256--CBC-green.svg" alt="Security"/>
+  <img src="https://img.shields.io/badge/Tests-16%2F16%20Passing-brightgreen.svg" alt="Tests"/>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-Welcome-brightgreen.svg" alt="PRs Welcome"/></a>
+</p>
+
 ---
 
 ## 1. System Overview & Architecture
@@ -384,7 +394,7 @@ RivSweep features a complete end-to-end firmware lifecycle management pipeline r
 - **Propeller Safety Interlock**: The firmware automatically cuts motors to `STOP` before writing flash chunks, preventing propellers from spinning unattended.
 
 ### 3. In-App Firmware Version Manager & Rollbacks
-- **GitHub Release Integration**: Ground control station queries `https://api.github.com/repos/Aman9807/rivsweep/releases` and displays full release history.
+- **GitHub Release Integration**: Ground control station queries `https://api.github.com/repos/KhanTafazzul/rivsweep/releases` and displays full release history.
 - **Offline River Caching**: Downloaded binaries are cached locally in `ApplicationSupportDirectory/firmware_cache/<tag>/` so previously downloaded versions can be installed or rolled back in the field without cellular connection.
 - **1-Click Actions**:
   * Newer release: **`UPDATE VIA WI-FI`**
@@ -398,3 +408,12 @@ RivSweep features a complete end-to-end firmware lifecycle management pipeline r
   3. `RivSweep-GCS-Windows.exe` (desktop executable)
   4. `RivSweep-GCS-Android.apk` (Android package)
 - All 4 assets are automatically published to GitHub Releases for direct in-app consumption.
+
+---
+
+## 13. License & Contributing
+
+- **License**: This project is licensed under the **GNU General Public License v3.0 (GNU GPL v3)**. See the [LICENSE](LICENSE) file for complete terms and conditions.
+- **Contributing**: Contributions are warmly welcomed! Please read our [CONTRIBUTING.md](CONTRIBUTING.md) guide before submitting issues or pull requests.
+- **Project Maintainer**: Tafazzul Khan ([@KhanTafazzul](https://github.com/KhanTafazzul)) &bull; `khantafazzul740@gmail.com`
+
