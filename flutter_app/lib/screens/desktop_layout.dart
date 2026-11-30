@@ -44,6 +44,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
     return Scaffold(
       backgroundColor: LiquidGlassTheme.glassCanvasBg,
       body: Stack(
+        fit: StackFit.expand,
         children: [
           // 1. Full-Bleed 100% Viewport Map Canvas
           Positioned.fill(

@@ -349,29 +349,36 @@ class LiquidGlassSegmentedBar extends StatelessWidget {
                         ]
                       : null,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icons[index],
-                      size: 16,
-                      color: isSelected
-                          ? LiquidGlassTheme.accentRiverOlive
-                          : LiquidGlassTheme.textSecondary,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      items[index],
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                        letterSpacing: 0.6,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icons[index],
+                        size: 16,
                         color: isSelected
-                            ? Colors.white
+                            ? LiquidGlassTheme.accentRiverOlive
                             : LiquidGlassTheme.textSecondary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          items[index],
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                            letterSpacing: 0.6,
+                            color: isSelected
+                                ? Colors.white
+                                : LiquidGlassTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

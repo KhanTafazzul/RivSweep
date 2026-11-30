@@ -125,6 +125,7 @@ class _RiverMapViewState extends State<RiverMapView> {
     });
 
     return Stack(
+      fit: StackFit.expand,
       children: [
         // Map Canvas with fallback coordinate grid background
         Container(

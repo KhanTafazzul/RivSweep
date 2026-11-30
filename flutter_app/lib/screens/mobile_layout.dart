@@ -45,6 +45,7 @@ class _MobileLayoutState extends State<MobileLayout> {
     return Scaffold(
       backgroundColor: LiquidGlassTheme.glassCanvasBg,
       body: Stack(
+        fit: StackFit.expand,
         children: [
           // 1. Full-Bleed 100% Viewport Map Canvas
           const Positioned.fill(

@@ -131,7 +131,14 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('MOTOR PWM POWER', style: LiquidGlassTheme.sectionHeader),
+                  const Expanded(
+                    child: Text(
+                      'MOTOR PWM POWER',
+                      style: LiquidGlassTheme.sectionHeader,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Text(
                     'L: ${boat.leftMotorPwm} | R: ${boat.rightMotorPwm}',
                     style: LiquidGlassTheme.telemetryReadout.copyWith(
@@ -202,7 +209,14 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('CONVEYOR SWEEP (0.85m)', style: LiquidGlassTheme.sectionHeader),
+                  const Expanded(
+                    child: Text(
+                      'CONVEYOR SWEEP (0.85m)',
+                      style: LiquidGlassTheme.sectionHeader,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
@@ -251,7 +265,14 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('MOTOR TRIM BALANCE', style: LiquidGlassTheme.sectionHeader),
+                  const Expanded(
+                    child: Text(
+                      'MOTOR TRIM BALANCE',
+                      style: LiquidGlassTheme.sectionHeader,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Row(
                     children: [
                       Text(
@@ -323,12 +344,16 @@ class _GlassControlDockState extends State<GlassControlDock> {
                         size: 18,
                         color: isAnchorActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textPrimary,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        isAnchorActive ? 'ANCHORED • RELEASE' : 'ANCHOR HOLD',
-                        style: LiquidGlassTheme.buttonLabel.copyWith(
-                          fontSize: 12,
-                          color: isAnchorActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textPrimary,
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          isAnchorActive ? 'ANCHORED • RELEASE' : 'ANCHOR HOLD',
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: LiquidGlassTheme.buttonLabel.copyWith(
+                            fontSize: 11.5,
+                            color: isAnchorActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -355,13 +380,17 @@ class _GlassControlDockState extends State<GlassControlDock> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(Icons.home_work_outlined, size: 18, color: LiquidGlassTheme.accentCyanNav),
-                      SizedBox(width: 8),
-                      Text(
-                        'SET HOME HERE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                      SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'SET HOME HERE',
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ],
@@ -468,13 +497,17 @@ class _GlassControlDockState extends State<GlassControlDock> {
               size: 16,
               color: active ? Colors.white : LiquidGlassTheme.textSecondary,
             ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: active ? FontWeight.bold : FontWeight.w600,
-                color: active ? Colors.white : LiquidGlassTheme.textSecondary,
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: active ? FontWeight.bold : FontWeight.w600,
+                  color: active ? Colors.white : LiquidGlassTheme.textSecondary,
+                ),
               ),
             ),
           ],

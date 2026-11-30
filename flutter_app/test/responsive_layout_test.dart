@@ -7,6 +7,7 @@ import 'package:river_boat_controller/screens/home_screen.dart';
 import 'package:river_boat_controller/screens/desktop_layout.dart';
 import 'package:river_boat_controller/screens/tablet_layout.dart';
 import 'package:river_boat_controller/screens/mobile_layout.dart';
+import 'package:river_boat_controller/widgets/map_view.dart';
 
 Widget buildTestApp(Size size) {
   return MultiProvider(
@@ -36,6 +37,7 @@ void main() {
     expect(find.byType(TabletLayout), findsNothing);
     expect(find.byType(MobileLayout), findsNothing);
     expect(find.text('RivSweep GCS'), findsWidgets);
+    expect(tester.getSize(find.byType(RiverMapView)), const Size(1440, 900));
   });
 
   testWidgets('Tablet layout renders at 1100x750 (landscape) without overflow', (tester) async {
@@ -50,6 +52,7 @@ void main() {
     expect(find.byType(DesktopLayout), findsNothing);
     expect(find.byType(MobileLayout), findsNothing);
     expect(find.text('RivSweep GCS'), findsWidgets);
+    expect(tester.getSize(find.byType(RiverMapView)), const Size(800, 750));
   });
 
   testWidgets('Mobile layout renders at 390x844 without overflow', (tester) async {
@@ -63,5 +66,6 @@ void main() {
     expect(find.byType(MobileLayout), findsOneWidget);
     expect(find.byType(DesktopLayout), findsNothing);
     expect(find.byType(TabletLayout), findsNothing);
+    expect(tester.getSize(find.byType(RiverMapView)), const Size(390, 844));
   });
 }

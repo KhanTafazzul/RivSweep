@@ -46,6 +46,7 @@ class _TabletLayoutState extends State<TabletLayout> with SingleTickerProviderSt
     return Scaffold(
       backgroundColor: LiquidGlassTheme.glassCanvasBg,
       body: Stack(
+        fit: StackFit.expand,
         children: [
           // 1. Full-Bleed Map Canvas (100% Viewport)
           Positioned.fill(
@@ -207,6 +208,7 @@ class _TabletLayoutState extends State<TabletLayout> with SingleTickerProviderSt
             child: LiquidGlassContainer(
               borderRadius: BorderRadius.circular(24),
               child: Stack(
+                fit: StackFit.expand,
                 children: [
                   Positioned.fill(
                     child: GlassControlDock(
