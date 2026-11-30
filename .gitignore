@@ -21,3 +21,8 @@ Thumbs.db
 # Agent runtime files
 .agent/
 .agents/
+
+# Release binary packages
+RivSweep-GCS-*
+*.zip
+

@@ -114,6 +114,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-esp32, build-windows, build-android]
+    if: always() && !cancelled() && (needs.build-windows.result == 'success' || needs.build-esp32.result == 'success' || needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -121,18 +122,21 @@ jobs:
 
       - name: Download ESP32 Artifacts
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: esp32-binaries
           path: release_assets
 
       - name: Download Windows Artifact
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: windows-binary
           path: release_assets
 
       - name: Download Android Artifact
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: android-binary
           path: release_assets
@@ -146,4 +150,5 @@ jobs:
             release_assets/RivSweep-GCS-Windows.exe
             release_assets/RivSweep-GCS-Windows-Portable-x64.zip
             release_assets/RivSweep-GCS-Android.apk
+          fail_on_unmatched_files: false
           generate_release_notes: true
