@@ -25,4 +25,6 @@ Thumbs.db
 # Release binary packages
 RivSweep-GCS-*
 *.zip
+release/
+
 
