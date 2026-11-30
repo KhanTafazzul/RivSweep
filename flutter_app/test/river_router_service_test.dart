@@ -118,6 +118,22 @@ void main() {
       for (final p in route2) {
         expect(RiverRouterService.isPointInPolygon(p, RiverRouterService.kDefaultGomtiRiverPolygon), isTrue);
       }
+
+      // Screenshot 3 exact coordinates: River bend between 1090 Crossing and Nishatganj Bridge
+      const boat3 = LatLng(26.856219, 80.969313);
+      const home3 = LatLng(26.862096, 80.960075);
+      final route3 = RiverRouterService.computeWaterRoute(
+        startBoat: boat3,
+        targetHome: home3,
+      );
+      print('Route 3 (Screenshot 3 river bend) point count: ${route3.length}');
+      for (final p in route3) {
+        print('  P3: ${p.latitude}, ${p.longitude}');
+        expect(RiverRouterService.isPointInPolygon(p, RiverRouterService.kDefaultGomtiRiverPolygon), isTrue);
+      }
+      // Must NOT be a direct straight line across land (length must be > 2)
+      expect(route3.length, greaterThan(2));
+      expect(route3.length, lessThanOrEqualTo(28));
     });
   });
 }

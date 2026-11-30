@@ -1,5 +1,7 @@
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:math';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 class SplitRouteResult {
@@ -51,10 +53,14 @@ class RiverRouterService {
   static const double kLosSampleStepMeters = 1.0;
 
   /// Built-in high-precision navigable water corridor for the Gomti River channel
-  /// (North of Butler Flyover / Ashok Marg Bridge, Lucknow).
+  /// (Lucknow urban stretch from KD Singh Babu Stadium through Butler Flyover,
+  /// Nishatganj, Papermill curve, 1090 Crossing, and Gomti Riverfront).
   /// Enforces water-only paths even when the user hasn't drawn a geofence.
   static const List<LatLng> kDefaultGomtiRiverPolygon = [
-    // North bank (West -> East)
+    // North / East bank (West -> East / Downstream)
+    LatLng(26.8680, 80.9150),
+    LatLng(26.8660, 80.9250),
+    LatLng(26.8635, 80.9320),
     LatLng(26.8606, 80.9380),
     LatLng(26.8612, 80.9420),
     LatLng(26.8621, 80.9465),
@@ -63,7 +69,20 @@ class RiverRouterService {
     LatLng(26.8629, 80.9560),
     LatLng(26.8622, 80.9600),
     LatLng(26.8610, 80.9640),
-    // South bank (East -> West)
+    LatLng(26.8630, 80.9660),
+    LatLng(26.8605, 80.9700),
+    LatLng(26.8570, 80.9720),
+    LatLng(26.8530, 80.9755),
+    LatLng(26.8480, 80.9800),
+    LatLng(26.8420, 80.9860),
+    LatLng(26.8380, 80.9900),
+    // South / West bank (East -> West / Upstream)
+    LatLng(26.8365, 80.9880),
+    LatLng(26.8405, 80.9840),
+    LatLng(26.8465, 80.9780),
+    LatLng(26.8515, 80.9735),
+    LatLng(26.8550, 80.9700),
+    LatLng(26.8580, 80.9675),
     LatLng(26.8596, 80.9640),
     LatLng(26.8608, 80.9600),
     LatLng(26.8614, 80.9560),
@@ -72,7 +91,35 @@ class RiverRouterService {
     LatLng(26.8604, 80.9465),
     LatLng(26.8595, 80.9420),
     LatLng(26.8590, 80.9380),
+    LatLng(26.8615, 80.9320),
+    LatLng(26.8640, 80.9240),
+    LatLng(26.8660, 80.9140),
   ];
+
+  /// Gomti River channel navigation centerline waypoints.
+  /// Used for instantaneous, reliable river corridor pathfinding along bends.
+  static const List<LatLng> kDefaultGomtiRiverCenterline = [
+    LatLng(26.8670, 80.9145),
+    LatLng(26.8650, 80.9245),
+    LatLng(26.8625, 80.9320),
+    LatLng(26.8598, 80.9380),
+    LatLng(26.8604, 80.9420),
+    LatLng(26.8613, 80.9465),
+    LatLng(26.8620, 80.9500),
+    LatLng(26.8623, 80.9530),
+    LatLng(26.8622, 80.9560),
+    LatLng(26.8615, 80.9600),
+    LatLng(26.8603, 80.9640),
+    LatLng(26.8615, 80.9668),
+    LatLng(26.8588, 80.9698),
+    LatLng(26.8560, 80.9710),
+    LatLng(26.8523, 80.9745),
+    LatLng(26.8473, 80.9790),
+    LatLng(26.8413, 80.9850),
+    LatLng(26.8373, 80.9890),
+  ];
+
+  static List<LatLng>? _cachedOsmPolygon;
 
   // ====================================================================
   // 1. PRIMARY RTH WATER ROUTE COMPUTATION
@@ -119,7 +166,22 @@ class RiverRouterService {
       return [validStart, validHome];
     }
 
-    // 2. Direct line cuts across bank/land: Run 2.0m A* grid + Theta* inner-apex hugging
+    // 2. Direct line cuts across bank/land:
+    // A) Fast corridor centerline-guided Theta* routing along river curves (when using default river channel)
+    if (safePolygon == null) {
+      final centerlineRoute = _computeCenterlineGuidedRoute(
+        startBoat: validStart,
+        targetHome: validHome,
+        polygon: polygon,
+        safetyMarginMeters: kBankSafetyBufferMeters,
+      );
+      if (centerlineRoute.length >= 2) {
+        final smoothed = _subdivideCurvedBendsOnly(centerlineRoute, polygon);
+        return _clampToMaxWaypoints(smoothed, kMaxRoutePoints);
+      }
+    }
+
+    // B) Run 2.0m A* grid + Theta* inner-apex hugging
     final gridRoute = _computeGridAStarRoute(
       startBoat: validStart,
       targetHome: validHome,
@@ -160,6 +222,118 @@ class RiverRouterService {
     return [validStart, validHome];
   }
 
+  /// Fast corridor centerline-guided Theta* routing along river curves.
+  static List<LatLng> _computeCenterlineGuidedRoute({
+    required LatLng startBoat,
+    required LatLng targetHome,
+    required List<LatLng> polygon,
+    required double safetyMarginMeters,
+  }) {
+    const centerline = kDefaultGomtiRiverCenterline;
+    if (centerline.isEmpty) return [];
+
+    int nearestIdx(LatLng pt) {
+      int best = 0;
+      double minD = double.infinity;
+      for (int i = 0; i < centerline.length; i++) {
+        final d = haversineMeters(pt, centerline[i]);
+        if (d < minD) {
+          minD = d;
+          best = i;
+        }
+      }
+      return best;
+    }
+
+    final idxStart = nearestIdx(startBoat);
+    final idxHome = nearestIdx(targetHome);
+
+    final dStart = haversineMeters(startBoat, centerline[idxStart]);
+    final dHome = haversineMeters(targetHome, centerline[idxHome]);
+
+    // Ensure points are actually in the river corridor (within 400m of channel centerline)
+    if (dStart > 400.0 || dHome > 400.0) return [];
+
+    List<LatLng> rawPath;
+    if (idxStart == idxHome) {
+      rawPath = [startBoat, centerline[idxStart], targetHome];
+    } else if (idxStart < idxHome) {
+      rawPath = [startBoat, ...centerline.sublist(idxStart, idxHome + 1), targetHome];
+    } else {
+      rawPath = [startBoat, ...centerline.sublist(idxHome, idxStart + 1).reversed, targetHome];
+    }
+
+    // Run Theta* Line-Of-Sight string pulling: skips unnecessary waypoints where water is clear
+    final pruned = _pruneStringPulling(
+      rawPath,
+      polygon,
+      safetyMarginMeters: safetyMarginMeters,
+      stepMeters: kLosSampleStepMeters,
+    );
+
+    return pruned;
+  }
+
+  /// Queries OpenStreetMap Overpass API for river water polygons around [center].
+  /// Caches the result in memory for instant offline access.
+  static Future<List<LatLng>?> detectRiverAround(
+    LatLng center, {
+    double radiusMeters = 2500,
+  }) async {
+    try {
+      final query =
+          '[out:json][timeout:10];'
+          '(way["waterway"="riverbank"](around:$radiusMeters,${center.latitude},${center.longitude});'
+          'way["natural"="water"]["water"="river"](around:$radiusMeters,${center.latitude},${center.longitude});'
+          ');out body;>;out skel qt;';
+
+      final uri = Uri.parse('https://overpass-api.de/api/interpreter?data=${Uri.encodeComponent(query)}');
+      final client = http.Client();
+      final response = await client.get(uri).timeout(const Duration(seconds: 12));
+      client.close();
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final elements = data['elements'] as List? ?? [];
+        final Map<int, LatLng> nodeMap = {};
+        final List<List<LatLng>> ways = [];
+
+        for (final el in elements) {
+          if (el['type'] == 'node') {
+            final id = el['id'] as int;
+            final lat = (el['lat'] as num).toDouble();
+            final lon = (el['lon'] as num).toDouble();
+            nodeMap[id] = LatLng(lat, lon);
+          }
+        }
+
+        for (final el in elements) {
+          if (el['type'] == 'way') {
+            final nodeIds = el['nodes'] as List? ?? [];
+            final pts = <LatLng>[];
+            for (final nid in nodeIds) {
+              if (nodeMap.containsKey(nid)) {
+                pts.add(nodeMap[nid]!);
+              }
+            }
+            if (pts.length >= 3) {
+              ways.add(pts);
+            }
+          }
+        }
+
+        if (ways.isNotEmpty) {
+          ways.sort((a, b) => b.length.compareTo(a.length));
+          _cachedOsmPolygon = ways.first;
+          return _cachedOsmPolygon;
+        }
+      }
+    } catch (_) {
+      // Offline fallback
+    }
+    return null;
+  }
+
   /// Backward-compatible alias for existing callers.
   static List<LatLng> computeCurvedRiverRoute({
     required LatLng startBoat,
@@ -192,8 +366,12 @@ class RiverRouterService {
     final minLng = min(start.longitude, home.longitude);
     final maxLng = max(start.longitude, home.longitude);
 
-    if (minLat >= 26.840 && maxLat <= 26.885 && minLng >= 80.920 && maxLng <= 80.980) {
+    if (minLat >= 26.830 && maxLat <= 26.890 && minLng >= 80.910 && maxLng <= 80.995) {
       return kDefaultGomtiRiverPolygon;
+    }
+
+    if (_cachedOsmPolygon != null && _cachedOsmPolygon!.length >= 3) {
+      return _cachedOsmPolygon!;
     }
 
     // Generate an adaptive river corridor between start and home
@@ -249,15 +427,9 @@ class RiverRouterService {
     double minLng = min(startBoat.longitude, targetHome.longitude);
     double maxLng = max(startBoat.longitude, targetHome.longitude);
 
-    for (final p in polygon) {
-      minLat = min(minLat, p.latitude);
-      maxLat = max(maxLat, p.latitude);
-      minLng = min(minLng, p.longitude);
-      maxLng = max(maxLng, p.longitude);
-    }
-
-    const latPadding = 15.0 / 111320.0;
-    final lngPadding = 15.0 / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
+    // Bound A* search grid to local corridor (+250m margin)
+    const latPadding = 250.0 / 111320.0;
+    final lngPadding = 250.0 / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
     minLat -= latPadding;
     maxLat += latPadding;
     minLng -= lngPadding;

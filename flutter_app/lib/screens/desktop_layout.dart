@@ -57,7 +57,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
           // 2. Sliding Glass Safety Alert Banner (Below Top Command Bar)
           _buildSafetyAlertBanner(boat, mission),
 
-          // 3. Floating Top Glass Command Bar (Inset 12px, Height 60px, Radius 20px)
+          // 3. Floating Top Glass Command Bar (Inset 12px, Height 60px, Radius 20px, Pinned Non-Scrolling)
           Positioned(
             top: 12,
             left: 12,
@@ -66,13 +66,12 @@ class _DesktopLayoutState extends State<DesktopLayout> {
             child: LiquidGlassContainer(
               borderRadius: BorderRadius.circular(20),
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // Brand Logo Badge + Title
+                  // Pinned Left Section: Brand Logo Badge + Title + Status Pills (NEVER scrolls or clips)
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
                         width: 36,
@@ -112,85 +111,87 @@ class _DesktopLayoutState extends State<DesktopLayout> {
                           ),
                         ],
                       ),
+                      const SizedBox(width: 12),
+                      _buildConnectionPill(boat),
+                      const SizedBox(width: 8),
+                      _buildMaxLimitPill(boat, mission),
                     ],
                   ),
-                  const SizedBox(width: 14),
 
-                  // Interactive WIFI / CONNECT Pill Button
-                  _buildConnectionPill(boat),
-                  const SizedBox(width: 8),
-
-                  // STRICT HOME-SCREEN-ONLY 100m LIMIT TOGGLE PILL
-                  _buildMaxLimitPill(boat, mission),
-                  const SizedBox(width: 12),
-
-                  // Vertical subtle divider
-                  Container(width: 1, height: 26, color: Colors.white.withOpacity(0.12)),
-                  const SizedBox(width: 12),
-
-                  // Honest Live Telemetry Readout Capsules
-                  LiquidGlassTelemetryCapsule(
-                    icon: Icons.battery_charging_full,
-                    label: 'BATTERY',
-                    value: batteryText,
-                    accentColor: hasLive ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  LiquidGlassTelemetryCapsule(
-                    icon: Icons.thermostat,
-                    label: 'BTS7960',
-                    value: tempText,
-                    isAlert: hasLive && telemetry.driverTemp > 70.0,
-                    accentColor: hasLive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  LiquidGlassTelemetryCapsule(
-                    icon: Icons.water_drop,
-                    label: 'TURBIDITY',
-                    value: turbText,
-                    accentColor: hasLive ? LiquidGlassTheme.accentCyanNav : LiquidGlassTheme.textMuted,
-                  ),
-                  const SizedBox(width: 6),
-                  LiquidGlassTelemetryCapsule(
-                    icon: Icons.gps_fixed,
-                    label: 'GPS FIX',
-                    value: gpsText,
-                    accentColor: hasLive && telemetry.gpsFix ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                  ),
-                  if (hasLive && modeText != 'OFFLINE') ...[
-                    const SizedBox(width: 6),
-                    _buildModeBadge(modeText),
-                  ],
-
-                  const SizedBox(width: 16),
-
-                  // Quick Header Action Pills
-                  _buildHeadlightButton(boat),
-                  const SizedBox(width: 6),
-                  _buildEcoButton(boat),
-                  const SizedBox(width: 6),
-
-                  // Dynamic RTH <-> CANCEL RTH Pill
-                  DynamicRthPill(
-                    isRthActive: boat.telemetry.mode == 'RTH',
-                    onTap: () => boat.toggleRth(),
-                  ),
-                  const SizedBox(width: 6),
-
-                  // Dynamic Emergency STOP <-> START Pill
-                  DynamicStopStartPill(
-                    isStopped: boat.telemetry.mode == 'STOP',
-                    isPaused: mission.missionStatus == MissionStatus.paused,
-                    onTap: () => boat.toggleStopStart(
-                      onResumeMission: () => mission.resumeMission(boat),
-                      onPauseMission: () => mission.pauseMission(boat),
+                  // Center Telemetry Capsules (Fitted cleanly, never pushing brand off-screen)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            LiquidGlassTelemetryCapsule(
+                              icon: Icons.battery_charging_full,
+                              label: 'BATTERY',
+                              value: batteryText,
+                              accentColor: hasLive ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            LiquidGlassTelemetryCapsule(
+                              icon: Icons.thermostat,
+                              label: 'BTS7960',
+                              value: tempText,
+                              isAlert: hasLive && telemetry.driverTemp > 70.0,
+                              accentColor: hasLive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            LiquidGlassTelemetryCapsule(
+                              icon: Icons.water_drop,
+                              label: 'TURBIDITY',
+                              value: turbText,
+                              accentColor: hasLive ? LiquidGlassTheme.accentCyanNav : LiquidGlassTheme.textMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            LiquidGlassTelemetryCapsule(
+                              icon: Icons.gps_fixed,
+                              label: 'GPS FIX',
+                              value: gpsText,
+                              accentColor: hasLive && telemetry.gpsFix ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
+                            ),
+                            if (hasLive && modeText != 'OFFLINE') ...[
+                              const SizedBox(width: 6),
+                              _buildModeBadge(modeText),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
+                  ),
+
+                  // Pinned Right Action Controls
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildHeadlightButton(boat),
+                      const SizedBox(width: 6),
+                      _buildEcoButton(boat),
+                      const SizedBox(width: 6),
+                      DynamicRthPill(
+                        isRthActive: boat.telemetry.mode == 'RTH',
+                        onTap: () => boat.toggleRth(),
+                      ),
+                      const SizedBox(width: 6),
+                      DynamicStopStartPill(
+                        isStopped: boat.telemetry.mode == 'STOP',
+                        isPaused: mission.missionStatus == MissionStatus.paused,
+                        onTap: () => boat.toggleStopStart(
+                          onResumeMission: () => mission.resumeMission(boat),
+                          onPauseMission: () => mission.pauseMission(boat),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
-        ),
 
           // 4. Floating Right Glass Control Dock (Inset 12px, Width 390px, Radius 24px)
           Positioned(

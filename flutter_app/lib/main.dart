@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'providers/boat_provider.dart';
 import 'providers/mission_provider.dart';
 import 'services/database_service.dart';
-import 'screens/home_screen.dart';
+import 'screens/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -137,7 +137,7 @@ class RiverBoatApp extends StatelessWidget {
           ),
           fontFamily: 'Roboto',
         ),
-        home: const HomeScreen(),
+        home: const SplashScreen(),
       ),
     );
   }

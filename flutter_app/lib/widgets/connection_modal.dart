@@ -202,7 +202,7 @@ class _ConnectionModalState extends State<ConnectionModal> {
                 const SizedBox(height: 10),
                 const Row(
                   children: [
-                    Icon(Icons.wifi_tethering, size: 16, color: Color(0xFF4DD0E1)),
+                    Icon(Icons.wifi_tethering, size: 16, color: Color(0xFF7FA688)),
                     SizedBox(width: 8),
                     Text(
                       'SSID: ',
@@ -235,15 +235,16 @@ class _ConnectionModalState extends State<ConnectionModal> {
                   height: 48,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF4DD0E1),
-                      side: const BorderSide(color: Color(0xFF4DD0E1), width: 1.2),
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white.withOpacity(0.06),
+                      side: BorderSide(color: Colors.white.withOpacity(0.18), width: 1.0),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: _openSystemWifiSettings,
-                    icon: const Icon(Icons.settings, size: 18),
+                    icon: const Icon(Icons.settings, size: 18, color: Colors.white70),
                     label: const Text(
                       'OPEN WI-FI SETTINGS (1-CLICK)',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.white),
                     ),
                   ),
                 ),
@@ -376,8 +377,9 @@ class _ConnectionModalState extends State<ConnectionModal> {
             height: 44,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF38BDF8),
-                side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
+                foregroundColor: Colors.white,
+                backgroundColor: Colors.white.withOpacity(0.06),
+                side: BorderSide(color: Colors.white.withOpacity(0.18), width: 1.0),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
               onPressed: () {
@@ -387,10 +389,10 @@ class _ConnectionModalState extends State<ConnectionModal> {
                   builder: (_) => const RthRouteTestDialog(),
                 );
               },
-              icon: const Icon(Icons.alt_route_rounded, size: 18),
+              icon: const Icon(Icons.alt_route_rounded, size: 18, color: Color(0xFF7FA688)),
               label: const Text(
                 'TEST RTH ROUTE (2-CLICK MAP)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.white),
               ),
             ),
           ),

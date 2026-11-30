@@ -636,17 +636,29 @@ class _GlassControlDockState extends State<GlassControlDock> {
                       Text('LAWNMOWER SWEEP', style: LiquidGlassTheme.cardTitle),
                     ],
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '0.85m SPACING',
-                      style: LiquidGlassTheme.sectionHeader.copyWith(
-                        fontSize: 9.5,
-                        color: LiquidGlassTheme.accentRiverOlive,
+                  InkWell(
+                    onTap: () => _showBoatWidthDialog(context, mission),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.5), width: 0.8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${mission.boatWidthMeters.toStringAsFixed(2)}m SPACING',
+                            style: LiquidGlassTheme.sectionHeader.copyWith(
+                              fontSize: 9.5,
+                              color: LiquidGlassTheme.accentRiverOlive,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.edit, size: 10, color: LiquidGlassTheme.accentRiverOlive),
+                        ],
                       ),
                     ),
                   ),
@@ -906,11 +918,17 @@ class _GlassControlDockState extends State<GlassControlDock> {
                     child: SizedBox(
                       height: 48,
                       child: LiquidGlassButton(
-                        onTap: () {
-                          mission.forceSyncRthRoute(boat);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Queried river corridor & re-synced RTH route to ESP32.')),
-                          );
+                        onTap: () async {
+                          final detected = await mission.detectRiverAroundBoat(boat);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(detected
+                                    ? 'Detected river boundaries from OSM & synced RTH route!'
+                                    : 'Synced RTH route along river channel corridor.'),
+                              ),
+                            );
+                          }
                         },
                         borderRadius: BorderRadius.circular(12),
                         borderColor: Colors.white.withOpacity(0.18),
@@ -1200,6 +1218,51 @@ class _GlassControlDockState extends State<GlassControlDock> {
         ),
         const SizedBox(height: 12),
 
+        // 1.5 Vessel Specifications & Custom Swath Width
+        LiquidGlassContainer(
+          padding: const EdgeInsets.all(14),
+          borderRadius: BorderRadius.circular(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('VESSEL CONFIGURATION', style: LiquidGlassTheme.sectionHeader),
+                  InkWell(
+                    onTap: () => _showBoatWidthDialog(context, mission),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.5), width: 0.8),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit, size: 11, color: LiquidGlassTheme.accentRiverOlive),
+                          SizedBox(width: 4),
+                          Text(
+                            'CHANGE',
+                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentRiverOlive),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _metricRow('Vessel Architecture', 'Twin-Hull Autonomous Catamaran'),
+              _metricRow('Conveyor Swath Width', '${mission.boatWidthMeters.toStringAsFixed(2)} meters'),
+              _metricRow('Lawnmower Row Spacing', '${mission.boatWidthMeters.toStringAsFixed(2)} meters'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
         // 2. Local SQLite Database Card
         LiquidGlassContainer(
           padding: const EdgeInsets.all(14),
@@ -1349,6 +1412,99 @@ class _GlassControlDockState extends State<GlassControlDock> {
         children: [
           Text(label, style: LiquidGlassTheme.body.copyWith(fontSize: 11)),
           Text(value, style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  void _showBoatWidthDialog(BuildContext context, MissionProvider mission) {
+    final controller = TextEditingController(text: mission.boatWidthMeters.toStringAsFixed(2));
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF131922),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Colors.white.withOpacity(0.18)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.straighten_rounded, color: LiquidGlassTheme.accentRiverOlive, size: 20),
+            SizedBox(width: 8),
+            Text(
+              'CATAMARAN SWATH WIDTH',
+              style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter the physical width of your catamaran conveyor or collection swath. Lawnmower sweep tracks will automatically adjust to this spacing.',
+              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5, height: 1.4),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+              decoration: InputDecoration(
+                labelText: 'Boat Swath / Belt Width (Meters)',
+                labelStyle: const TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontSize: 12),
+                suffixText: 'm',
+                suffixStyle: const TextStyle(color: Colors.white70, fontWeight: FontWeight.bold),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.06),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withOpacity(0.2))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: LiquidGlassTheme.accentRiverOlive, width: 1.5)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text('QUICK PRESETS:', style: TextStyle(color: Color(0xFF64748B), fontSize: 10, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [0.50, 0.85, 1.00, 1.20, 1.50, 2.00].map((preset) {
+                final isSelected = (mission.boatWidthMeters - preset).abs() < 0.01;
+                return ChoiceChip(
+                  label: Text('${preset.toStringAsFixed(2)}m', style: TextStyle(fontSize: 11, color: isSelected ? Colors.black : Colors.white)),
+                  selected: isSelected,
+                  selectedColor: LiquidGlassTheme.accentRiverOlive,
+                  backgroundColor: Colors.white.withOpacity(0.08),
+                  onSelected: (_) {
+                    controller.text = preset.toStringAsFixed(2);
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('CANCEL', style: TextStyle(color: Color(0xFF94A3B8))),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: LiquidGlassTheme.accentRiverOlive,
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () {
+              final val = double.tryParse(controller.text);
+              if (val != null && val >= 0.2 && val <= 10.0) {
+                mission.setBoatWidthMeters(val);
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Boat swath width updated to ${val.toStringAsFixed(2)}m')),
+                );
+              }
+            },
+            child: const Text('APPLY & RECALCULATE', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
         ],
       ),
     );

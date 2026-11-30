@@ -87,7 +87,10 @@ class MobileBottomSheet extends StatelessWidget {
               const Divider(color: Color(0xFF252B32), height: 26),
 
               // Front Conveyor 3-State Segmented Control (52px height)
-              const Text('FRONT CONVEYOR (0.85m SWEEP)', style: TextStyle(color: Color(0xFF8E959E), fontSize: 11, fontWeight: FontWeight.bold)),
+              Text(
+                'FRONT CONVEYOR (${context.watch<MissionProvider>().boatWidthMeters.toStringAsFixed(2)}m SWEEP)',
+                style: const TextStyle(color: Color(0xFF8E959E), fontSize: 11, fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 8),
               SizedBox(
                 height: 52,

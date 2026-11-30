@@ -231,4 +231,53 @@ class DatabaseService {
     await file.writeAsString(csvContent);
     return filePath;
   }
+
+  Future<Database?> get safeDatabase async {
+    try {
+      return await database;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveSetting(String key, String value) async {
+    try {
+      final db = await safeDatabase;
+      if (db == null) return;
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
+      await db.insert(
+        'app_settings',
+        {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
+  Future<String?> getSetting(String key) async {
+    try {
+      final db = await safeDatabase;
+      if (db == null) return null;
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        )
+      ''');
+      final res = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (res.isNotEmpty) {
+        return res.first['value'] as String?;
+      }
+    } catch (_) {}
+    return null;
+  }
 }

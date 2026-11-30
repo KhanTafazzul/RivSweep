@@ -650,7 +650,7 @@ class _RiverMapViewState extends State<RiverMapView> {
 
     // 1. Adaptive Synced Reverse Water Route (Two-color progress split during active RTH)
     if (mission.computedReverseRoute.length >= 2) {
-      final isRth = boat.telemetry.mode == 'RTH';
+      final isRth = boat.isConnected && boat.hasLiveFeed && boat.telemetry.mode == 'RTH';
       if (isRth) {
         // Active RTH: Dynamic split into Green (Cleaned/Completed) & Amber (Remaining Route)
         final split = RiverRouterService.splitRouteAtBoat(mission.computedReverseRoute, boatPos);
@@ -750,8 +750,11 @@ class _RiverMapViewState extends State<RiverMapView> {
     // 4. Lawnmower Zig-zag Path (Two-color progress split during active Sweep)
     if (mission.lawnmowerWaypoints.length >= 2) {
       final sweepPts = mission.lawnmowerWaypoints.map((w) => w.point).toList();
-      final bool isSweepActive = mission.missionStatus == MissionStatus.running ||
-          mission.missionStatus == MissionStatus.paused;
+      final bool isSweepActive = (mission.missionStatus == MissionStatus.running ||
+              mission.missionStatus == MissionStatus.paused) &&
+          boat.isConnected &&
+          boat.hasLiveFeed &&
+          mission.currentWaypointIndex > 0;
 
       if (isSweepActive) {
         // Active Sweep: Dynamic split into Green (Cleaned) and Yellow (Remaining)
@@ -779,12 +782,13 @@ class _RiverMapViewState extends State<RiverMapView> {
           );
         }
       } else {
-        // Preview: Full cyan path
+        // When boat is not connected or mission hasn't started, entire route is remaining (Yellow/Planned),
+        // NEVER show green completed path when boat hasn't cleaned anything!
         polylines.add(
           Polyline(
             points: sweepPts,
-            strokeWidth: 2.8,
-            color: const Color(0xFF4DD0E1),
+            strokeWidth: 4.5,
+            color: const Color(0xFFFACC15), // High-contrast Yellow = Remaining Route
           ),
         );
       }

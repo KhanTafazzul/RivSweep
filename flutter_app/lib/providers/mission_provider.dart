@@ -6,6 +6,7 @@ import '../models/mission_waypoint.dart';
 import '../models/flow_vector.dart';
 import '../models/telemetry.dart';
 import '../services/database_service.dart';
+import '../services/demo_service.dart';
 import '../services/river_router_service.dart';
 import '../services/websocket_service.dart';
 import 'boat_provider.dart';
@@ -47,6 +48,57 @@ class MissionProvider extends ChangeNotifier {
   final List<LatLng> _geofencePolygon = [];
   bool _geofenceBreached = false;
   bool _geofenceArmed = true;
+
+  // Catamaran Hull & Conveyor Belt Swath Width (Meters)
+  double _boatWidthMeters = 0.85;
+  double get boatWidthMeters => _boatWidthMeters;
+
+  MissionProvider() {
+    _loadSavedSettings();
+  }
+
+  Future<void> _loadSavedSettings() async {
+    try {
+      final savedWidth = await DatabaseService.instance.getSetting('boat_width');
+      if (savedWidth != null) {
+        final parsed = double.tryParse(savedWidth);
+        if (parsed != null && parsed >= 0.2 && parsed <= 10.0) {
+          _boatWidthMeters = parsed;
+          if (_gridPolygon.length >= 3) {
+            _generateLawnmowerGrid();
+          }
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  void setBoatWidthMeters(double width) {
+    final clamped = width.clamp(0.20, 10.0);
+    if ((_boatWidthMeters - clamped).abs() > 0.001) {
+      _boatWidthMeters = clamped;
+      DatabaseService.instance.saveSetting('boat_width', clamped.toStringAsFixed(2));
+      if (_gridPolygon.length >= 3) {
+        _generateLawnmowerGrid();
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<bool> detectRiverAroundBoat(BoatProvider boat) async {
+    final center = boat.hasLiveFeed ? LatLng(boat.telemetry.lat, boat.telemetry.lng) : kDefaultRiverCenter;
+    final poly = await RiverRouterService.detectRiverAround(center);
+    if (poly != null && poly.length >= 3) {
+      _geofencePolygon.clear();
+      _geofencePolygon.addAll(poly);
+      forceSyncRthRoute(boat);
+      notifyListeners();
+      return true;
+    }
+    forceSyncRthRoute(boat);
+    notifyListeners();
+    return false;
+  }
 
   // Map Display Preferences & Style
   MapStyleMode _mapStyleMode = MapStyleMode.darkTrueColor;
@@ -307,7 +359,7 @@ class MissionProvider extends ChangeNotifier {
       if (p.latitude > maxLat) maxLat = p.latitude;
     }
 
-    double stepLat = 0.85 / 111139.0;
+    double stepLat = _boatWidthMeters / 111139.0;
     final totalRows = ((maxLat - minLat) / stepLat).round();
     if (totalRows > 60) {
       stepLat = (maxLat - minLat) / 60.0;

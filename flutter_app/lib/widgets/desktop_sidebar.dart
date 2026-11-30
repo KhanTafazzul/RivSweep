@@ -218,9 +218,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'FRONT CONVEYOR (0.85m SWEEP)',
-                    style: TextStyle(color: Color(0xFF7FA688), fontSize: 11, fontWeight: FontWeight.bold),
+                  Text(
+                    'FRONT CONVEYOR (${context.watch<MissionProvider>().boatWidthMeters.toStringAsFixed(2)}m SWEEP)',
+                    style: const TextStyle(color: Color(0xFF7FA688), fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                   Text(
                     boat.telemetry.conveyor == 1
@@ -572,9 +572,9 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Computes parallel 0.85m zig-zag tracks inside polygon. Dispatches 1 coordinate at a time to ESP32.',
-                style: TextStyle(color: Color(0xFF8E959E), fontSize: 11),
+              Text(
+                'Computes parallel ${context.watch<MissionProvider>().boatWidthMeters.toStringAsFixed(2)}m zig-zag tracks inside polygon. Dispatches 1 coordinate at a time to ESP32.',
+                style: const TextStyle(color: Color(0xFF8E959E), fontSize: 11),
               ),
               const SizedBox(height: 12),
               Row(
