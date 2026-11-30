@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +9,7 @@ import 'desktop_layout.dart';
 import 'mobile_layout.dart';
 import 'tablet_layout.dart';
 import '../widgets/first_run_setup_dialog.dart';
+import '../widgets/app_update_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -19,15 +21,29 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final FocusNode _focusNode = FocusNode();
   final Set<LogicalKeyboardKey> _pressedKeys = {};
+  Timer? _updateCheckTimer;
 
   @override
   void initState() {
     super.initState();
     // Request focus for keyboard driving controls on desktop/tablet
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _focusNode.requestFocus();
       FirstRunSetupDialog.checkAndShow(context);
+      _updateCheckTimer = Timer(const Duration(milliseconds: 700), () {
+        if (mounted) {
+          AppUpdateDialog.checkAndShow(context);
+        }
+      });
     });
+  }
+
+  @override
+  void dispose() {
+    _updateCheckTimer?.cancel();
+    _focusNode.dispose();
+    super.dispose();
   }
 
   void _handleKeyEvent(KeyEvent event, BoatProvider boat, MissionProvider mission) {
@@ -109,11 +125,5 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
   }
 }

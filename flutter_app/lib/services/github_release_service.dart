@@ -89,6 +89,14 @@ class GithubRelease {
     }
   }
 
+  GithubReleaseAsset? get windowsZipAsset {
+    try {
+      return assets.firstWhere((a) => a.name.toLowerCase().contains('portable') || a.name.endsWith('.zip'));
+    } catch (_) {
+      return null;
+    }
+  }
+
   factory GithubRelease.fromJson(Map<String, dynamic> json, {bool isLatest = false}) {
     final rawAssets = json['assets'] as List<dynamic>? ?? [];
     return GithubRelease(

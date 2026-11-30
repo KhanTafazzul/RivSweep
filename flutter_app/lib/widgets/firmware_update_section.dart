@@ -6,6 +6,7 @@ import '../providers/boat_provider.dart';
 import '../services/app_self_update_service.dart';
 import '../services/github_release_service.dart';
 import '../services/wifi_ota_service.dart';
+import 'app_update_dialog.dart';
 import 'first_run_setup_dialog.dart';
 import 'liquid_glass.dart';
 
@@ -278,29 +279,56 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
                 ),
                 if (isAppUpdateAvail) ...[
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: LiquidGlassButton(
-                      onTap: _isUpdatingApp ? null : () => _startAppUpdate(latestRelease!),
-                      borderRadius: BorderRadius.circular(10),
-                      backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.25),
-                      borderColor: LiquidGlassTheme.accentCyanNav,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (_isUpdatingApp)
-                            const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          else
-                            const Icon(Icons.download_rounded, size: 16, color: Colors.white),
-                          const SizedBox(width: 8),
-                          Text(
-                            _isUpdatingApp ? _appUpdateStatus : '1-CLICK UPDATE APP (v${latestRelease!.cleanVersion})',
-                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 40,
+                          child: LiquidGlassButton(
+                            onTap: _isUpdatingApp ? null : () => _startAppUpdate(latestRelease!),
+                            borderRadius: BorderRadius.circular(10),
+                            backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.25),
+                            borderColor: LiquidGlassTheme.accentCyanNav,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (_isUpdatingApp)
+                                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                else
+                                  const Icon(Icons.download_rounded, size: 16, color: Colors.white),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _isUpdatingApp ? _appUpdateStatus : '1-CLICK UPDATE (v${latestRelease!.cleanVersion})',
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 40,
+                        child: LiquidGlassButton(
+                          onTap: () => AppUpdateDialog.showUpdateModal(context, latestRelease!),
+                          borderRadius: BorderRadius.circular(10),
+                          backgroundColor: Colors.white.withOpacity(0.06),
+                          borderColor: Colors.white24,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.layers_outlined, size: 15, color: LiquidGlassTheme.accentCyanNav),
+                              SizedBox(width: 6),
+                              Text('ALL FORMATS', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (_isUpdatingApp) ...[
                     const SizedBox(height: 6),
@@ -314,6 +342,22 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
                       ),
                     ),
                   ],
+                ] else if (latestRelease != null) ...[
+                  const SizedBox(height: 8),
+                  InkWell(
+                    onTap: () => AppUpdateDialog.showUpdateModal(context, latestRelease),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.layers_outlined, size: 14, color: LiquidGlassTheme.accentCyanNav),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Download packages in all formats for v${latestRelease.cleanVersion} (APK, ZIP, EXE, BIN)',
+                          style: const TextStyle(color: LiquidGlassTheme.accentCyanNav, fontSize: 10.5),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ],
             ),
