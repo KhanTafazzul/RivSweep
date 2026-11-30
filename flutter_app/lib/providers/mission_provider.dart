@@ -507,7 +507,16 @@ class MissionProvider extends ChangeNotifier {
       }
     }
 
-    // 4. Mission Waypoint Progression (< 1.5m arrival)
+    // 4. Tap-To-Navigate Arrival Check (< 1.5m arrival)
+    if (_tapWaypoint != null) {
+      final tapDist = _haversineMeters(boatPos, _tapWaypoint!);
+      if (tapDist <= 1.5) {
+        _tapWaypoint = null;
+        notifyListeners();
+      }
+    }
+
+    // 5. Mission Waypoint Progression (< 1.5m arrival)
     if (_missionStatus == MissionStatus.running && _currentWaypointIndex < _lawnmowerWaypoints.length) {
       final currentTarget = _lawnmowerWaypoints[_currentWaypointIndex];
       final dist = _haversineMeters(boatPos, currentTarget.point);
@@ -520,7 +529,7 @@ class MissionProvider extends ChangeNotifier {
       }
     }
 
-    // 5. Point-of-No-Return (PNR) Safety Ring Check
+    // 6. Point-of-No-Return (PNR) Safety Ring Check
     final safeReturnRadiusMeters = telemetry.estimatedRangeMeters / 2.0;
     final warning = distToHome >= (safeReturnRadiusMeters * 0.90);
 
@@ -528,6 +537,12 @@ class MissionProvider extends ChangeNotifier {
       _pnrWarningActive = warning;
       notifyListeners();
     }
+  }
+
+  void setComputedReverseRoute(List<LatLng> route) {
+    _computedReverseRoute = List.from(route);
+    _rthSyncStatus = 'SIMULATED ROUTE (${route.length} pts)';
+    notifyListeners();
   }
 
   void _recomputeReverseRoute(LatLng boatPos, LatLng homePos) {

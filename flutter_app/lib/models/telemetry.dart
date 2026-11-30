@@ -155,6 +155,66 @@ class TelemetryData {
     };
   }
 
+  TelemetryData copyWith({
+    double? lat,
+    double? lng,
+    bool? gpsFix,
+    double? yaw,
+    double? speed,
+    double? turbidity,
+    double? batteryPct,
+    double? batteryV,
+    double? driverTemp,
+    bool? thermalThrottle,
+    bool? headlights,
+    bool? brakelights,
+    int? conveyor,
+    String? mode,
+    bool? drifting,
+    bool? jamClearing,
+    double? trimL,
+    double? trimR,
+    DateTime? timestamp,
+    int? rthSeq,
+    String? rthStage,
+    int? rthWpIdx,
+    int? rthWpTotal,
+    double? distHome,
+    double? maxDistM,
+    bool? limitEnabled,
+    bool? limitTriggered,
+  }) {
+    return TelemetryData(
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+      gpsFix: gpsFix ?? this.gpsFix,
+      yaw: yaw ?? this.yaw,
+      speed: speed ?? this.speed,
+      turbidity: turbidity ?? this.turbidity,
+      batteryPct: batteryPct ?? this.batteryPct,
+      batteryV: batteryV ?? this.batteryV,
+      driverTemp: driverTemp ?? this.driverTemp,
+      thermalThrottle: thermalThrottle ?? this.thermalThrottle,
+      headlights: headlights ?? this.headlights,
+      brakelights: brakelights ?? this.brakelights,
+      conveyor: conveyor ?? this.conveyor,
+      mode: mode ?? this.mode,
+      drifting: drifting ?? this.drifting,
+      jamClearing: jamClearing ?? this.jamClearing,
+      trimL: trimL ?? this.trimL,
+      trimR: trimR ?? this.trimR,
+      timestamp: timestamp ?? this.timestamp,
+      rthSeq: rthSeq ?? this.rthSeq,
+      rthStage: rthStage ?? this.rthStage,
+      rthWpIdx: rthWpIdx ?? this.rthWpIdx,
+      rthWpTotal: rthWpTotal ?? this.rthWpTotal,
+      distHome: distHome ?? this.distHome,
+      maxDistM: maxDistM ?? this.maxDistM,
+      limitEnabled: limitEnabled ?? this.limitEnabled,
+      limitTriggered: limitTriggered ?? this.limitTriggered,
+    );
+  }
+
   // Estimated operational runtime remaining based on 100% = 90 minutes full run
   int get estimatedMinutesRemaining {
     final pct = batteryPct.clamp(0.0, 100.0);

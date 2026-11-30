@@ -137,30 +137,23 @@ class _TabletLayoutState extends State<TabletLayout> with SingleTickerProviderSt
                     const SizedBox(width: 6),
 
                     // RTH
-                    LiquidGlassButton(
-                      onTap: () {
-                        HapticFeedback.mediumImpact();
-                        boat.returnToHome();
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.2),
-                      borderColor: LiquidGlassTheme.accentCyanNav,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                      child: const Text('RTH', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCyanNav)),
+                    // Dynamic RTH <-> CANCEL RTH
+                    DynamicRthPill(
+                      isRthActive: boat.telemetry.mode == 'RTH',
+                      onTap: () => boat.toggleRth(),
+                      compact: true,
                     ),
                     const SizedBox(width: 6),
 
-                    // STOP
-                    LiquidGlassButton(
-                      onTap: () {
-                        HapticFeedback.heavyImpact();
-                        boat.emergencyStop();
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.25),
-                      borderColor: LiquidGlassTheme.accentCoralDanger,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                      child: const Text('STOP', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: LiquidGlassTheme.accentCoralDanger)),
+                    // Dynamic STOP <-> START
+                    DynamicStopStartPill(
+                      isStopped: boat.telemetry.mode == 'STOP',
+                      isPaused: mission.missionStatus == MissionStatus.paused,
+                      onTap: () => boat.toggleStopStart(
+                        onResumeMission: () => mission.resumeMission(boat),
+                        onPauseMission: () => mission.pauseMission(boat),
+                      ),
+                      compact: true,
                     ),
                   ],
                 ),
@@ -308,7 +301,7 @@ class _TabletLayoutState extends State<TabletLayout> with SingleTickerProviderSt
                         const Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
                         const SizedBox(width: 6),
                         Text(
-                          boat.telemetry.mode == 'ANCHOR' ? 'ANCHOR ACTIVE' : 'ANCHOR HOLD',
+                          boat.telemetry.mode == 'ANCHOR' ? 'ANCHORED • RELEASE' : 'ANCHOR HOLD',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
                         ),
                       ],

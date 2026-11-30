@@ -8,6 +8,7 @@ import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
 import '../services/demo_service.dart';
 import '../services/device_location_service.dart';
+import '../services/river_router_service.dart';
 import 'liquid_glass.dart';
 
 class RiverMapView extends StatefulWidget {
@@ -250,6 +251,61 @@ class _RiverMapViewState extends State<RiverMapView> {
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
                       onPressed: () => mission.cancelDrawing(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // Floating Two-Color Route Progress Legend (Bottom-Left)
+        if (boat.telemetry.mode == 'RTH' ||
+            mission.missionStatus == MissionStatus.running ||
+            mission.missionStatus == MissionStatus.paused)
+          Positioned(
+            left: 16,
+            bottom: widget.bottomClusterInset,
+            child: SafeArea(
+              child: LiquidGlassContainer(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                borderRadius: BorderRadius.circular(12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF22C55E),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Cleaned Path',
+                      style: TextStyle(
+                        color: Color(0xFF22C55E),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 12,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFACC15),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Remaining Route',
+                      style: TextStyle(
+                        color: Color(0xFFFACC15),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
@@ -588,17 +644,42 @@ class _RiverMapViewState extends State<RiverMapView> {
 
   PolylineLayer _buildPolylines(BoatProvider boat, MissionProvider mission) {
     final polylines = <Polyline>[];
+    final boatPos = LatLng(boat.telemetry.lat, boat.telemetry.lng);
 
-    // 1. Adaptive Synced Reverse Water Route (Subtle cyan dashed preview, solid glowing cyan during RTH)
+    // 1. Adaptive Synced Reverse Water Route (Two-color progress split during active RTH)
     if (mission.computedReverseRoute.length >= 2) {
       final isRth = boat.telemetry.mode == 'RTH';
-      polylines.add(
-        Polyline(
-          points: mission.computedReverseRoute,
-          strokeWidth: isRth ? 3.8 : 2.2,
-          color: isRth ? const Color(0xFF00E5FF) : const Color(0x994DD0E1),
-        ),
-      );
+      if (isRth) {
+        // Active RTH: Dynamic split into Green (Cleaned/Completed) & Yellow (Remaining Route)
+        final split = RiverRouterService.splitRouteAtBoat(mission.computedReverseRoute, boatPos);
+        if (split.completedCleanedPoints.length >= 2) {
+          polylines.add(
+            Polyline(
+              points: split.completedCleanedPoints,
+              strokeWidth: 4.5,
+              color: const Color(0xFF22C55E), // Vibrant Green = Cleaned / Traveled
+            ),
+          );
+        }
+        if (split.remainingPoints.length >= 2) {
+          polylines.add(
+            Polyline(
+              points: split.remainingPoints,
+              strokeWidth: 4.5,
+              color: const Color(0xFFFACC15), // High-contrast Yellow = Remaining Ahead
+            ),
+          );
+        }
+      } else {
+        // Inactive preview: Subtle cyan route
+        polylines.add(
+          Polyline(
+            points: mission.computedReverseRoute,
+            strokeWidth: 2.2,
+            color: const Color(0x994DD0E1),
+          ),
+        );
+      }
     }
 
     // 2. Grid Polygon Connecting Line or Boundary
@@ -639,15 +720,47 @@ class _RiverMapViewState extends State<RiverMapView> {
       );
     }
 
-    // 4. Lawnmower Zig-zag Path
+    // 4. Lawnmower Zig-zag Path (Two-color progress split during active Sweep)
     if (mission.lawnmowerWaypoints.length >= 2) {
-      polylines.add(
-        Polyline(
-          points: mission.lawnmowerWaypoints.map((w) => w.point).toList(),
-          strokeWidth: 2.8,
-          color: const Color(0xFF4DD0E1),
-        ),
-      );
+      final sweepPts = mission.lawnmowerWaypoints.map((w) => w.point).toList();
+      final bool isSweepActive = mission.missionStatus == MissionStatus.running ||
+          mission.missionStatus == MissionStatus.paused;
+
+      if (isSweepActive) {
+        // Active Sweep: Dynamic split into Green (Cleaned) and Yellow (Remaining)
+        final split = RiverRouterService.splitRouteAtBoat(
+          sweepPts,
+          boatPos,
+          activeWaypointIndex: mission.currentWaypointIndex,
+        );
+        if (split.completedCleanedPoints.length >= 2) {
+          polylines.add(
+            Polyline(
+              points: split.completedCleanedPoints,
+              strokeWidth: 4.5,
+              color: const Color(0xFF22C55E), // Vibrant Green = Cleaned Path
+            ),
+          );
+        }
+        if (split.remainingPoints.length >= 2) {
+          polylines.add(
+            Polyline(
+              points: split.remainingPoints,
+              strokeWidth: 4.5,
+              color: const Color(0xFFFACC15), // High-contrast Yellow = Remaining Route
+            ),
+          );
+        }
+      } else {
+        // Preview: Full cyan path
+        polylines.add(
+          Polyline(
+            points: sweepPts,
+            strokeWidth: 2.8,
+            color: const Color(0xFF4DD0E1),
+          ),
+        );
+      }
     }
 
     // 5. River Flow Vectors

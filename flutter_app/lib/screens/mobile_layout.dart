@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
@@ -68,64 +67,50 @@ class _MobileLayoutState extends State<MobileLayout> {
               children: [
                 // Row 1: Brand/Wi-Fi Pill, 100m Limit Pill, RTH Pill, STOP Pill
                 LiquidGlassContainer(
-                  borderRadius: BorderRadius.circular(18),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  borderRadius: BorderRadius.circular(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   child: Row(
                     children: [
                       // White Logo Badge
                       Container(
-                        width: 26,
-                        height: 26,
+                        width: 24,
+                        height: 24,
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: LiquidGlassTheme.accentRiverOlive, width: 1.2),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: LiquidGlassTheme.accentRiverOlive, width: 1.0),
                         ),
                         clipBehavior: Clip.antiAlias,
                         padding: const EdgeInsets.all(2),
                         child: Image.asset('assets/logo/logo_white_bg.png', fit: BoxFit.contain),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
 
                       // Wi-Fi Connection Pill
                       _buildConnectionPill(boat),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
 
                       // STRICT HOME-SCREEN-ONLY 100m LIMIT PILL
                       _buildMaxLimitPill(boat, mission),
                       const Spacer(),
 
-                      // RTH
-                      LiquidGlassButton(
-                        onTap: () {
-                          HapticFeedback.mediumImpact();
-                          boat.returnToHome();
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.2),
-                        borderColor: LiquidGlassTheme.accentCyanNav,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        child: const Text(
-                          'RTH',
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCyanNav),
-                        ),
+                      // Dynamic RTH <-> CANCEL RTH
+                      DynamicRthPill(
+                        isRthActive: boat.telemetry.mode == 'RTH',
+                        onTap: () => boat.toggleRth(),
+                        compact: true,
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
 
-                      // STOP
-                      LiquidGlassButton(
-                        onTap: () {
-                          HapticFeedback.heavyImpact();
-                          boat.emergencyStop();
-                        },
-                        borderRadius: BorderRadius.circular(10),
-                        backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.25),
-                        borderColor: LiquidGlassTheme.accentCoralDanger,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        child: const Text(
-                          'STOP',
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: LiquidGlassTheme.accentCoralDanger),
+                      // Dynamic Emergency STOP <-> START
+                      DynamicStopStartPill(
+                        isStopped: boat.telemetry.mode == 'STOP',
+                        isPaused: mission.missionStatus == MissionStatus.paused,
+                        onTap: () => boat.toggleStopStart(
+                          onResumeMission: () => mission.resumeMission(boat),
+                          onPauseMission: () => mission.pauseMission(boat),
                         ),
+                        compact: true,
                       ),
                     ],
                   ),
@@ -226,7 +211,7 @@ class _MobileLayoutState extends State<MobileLayout> {
                       const Icon(Icons.anchor, size: 14, color: LiquidGlassTheme.accentAmberWarn),
                       const SizedBox(width: 5),
                       Text(
-                        boat.telemetry.mode == 'ANCHOR' ? 'HOLD' : 'ANCHOR',
+                        boat.telemetry.mode == 'ANCHOR' ? 'RELEASE' : 'ANCHOR',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
                       ),
                     ],
@@ -319,20 +304,20 @@ class _MobileLayoutState extends State<MobileLayout> {
 
     return LiquidGlassButton(
       onTap: () => ConnectionModal.show(context),
-      borderRadius: BorderRadius.circular(10),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      borderRadius: BorderRadius.circular(8),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 7,
-            height: 7,
+            width: 6,
+            height: 6,
             decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Text(
             label,
-            style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 10.5, color: Colors.white),
+            style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 10, color: Colors.white),
           ),
         ],
       ),
@@ -345,17 +330,17 @@ class _MobileLayoutState extends State<MobileLayout> {
 
     return LiquidGlassButton(
       onTap: () => mission.setMaxLimitEnabled(!isEnabled, boat),
-      borderRadius: BorderRadius.circular(10),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      borderRadius: BorderRadius.circular(8),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       borderColor: isEnabled ? LiquidGlassTheme.accentAmberWarn : Colors.white12,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(isEnabled ? Icons.shield : Icons.shield_outlined, size: 12, color: textCol),
-          const SizedBox(width: 4),
+          Icon(isEnabled ? Icons.shield : Icons.shield_outlined, size: 11, color: textCol),
+          const SizedBox(width: 3),
           Text(
-            isEnabled ? '100m ON' : '100m OFF',
-            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: textCol),
+            isEnabled ? '100m' : '100m',
+            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: textCol),
           ),
         ],
       ),

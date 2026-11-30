@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/boat_provider.dart';
 import '../services/websocket_service.dart';
 import 'liquid_glass.dart';
+import 'rth_route_test_dialog.dart';
 
 class ConnectionModal extends StatefulWidget {
   const ConnectionModal({super.key});
@@ -360,7 +361,33 @@ class _ConnectionModalState extends State<ConnectionModal> {
               onChanged: (val) => boat.toggleDemoMode(val),
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
+
+          // 2-Click RTH Route Test Action
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF38BDF8),
+                side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () {
+                Navigator.of(context).pop();
+                showDialog(
+                  context: context,
+                  builder: (_) => const RthRouteTestDialog(),
+                );
+              },
+              icon: const Icon(Icons.alt_route_rounded, size: 18),
+              label: const Text(
+                'TEST RTH ROUTE (2-CLICK MAP)',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
 
           // Main Action Button (50px height)
           SizedBox(

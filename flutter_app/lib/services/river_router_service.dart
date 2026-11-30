@@ -1,9 +1,141 @@
 import 'dart:math';
 import 'package:latlong2/latlong.dart';
 
+class SplitRouteResult {
+  final List<LatLng> completedCleanedPoints;
+  final List<LatLng> remainingPoints;
+
+  const SplitRouteResult({
+    required this.completedCleanedPoints,
+    required this.remainingPoints,
+  });
+}
+
 class RiverRouterService {
   static const double kBankSafetyBufferMeters = 2.5;
   static const int kMaxRoutePoints = 20;
+
+  /// Dynamically splits an active route at the boat's current GPS position
+  /// into two distinct polylines: completed (cleaned) path and remaining route.
+  static SplitRouteResult splitRouteAtBoat(
+    List<LatLng> routePoints,
+    LatLng boatPos, {
+    int? activeWaypointIndex,
+  }) {
+    if (routePoints.isEmpty) {
+      return const SplitRouteResult(completedCleanedPoints: [], remainingPoints: []);
+    }
+    if (routePoints.length == 1) {
+      return SplitRouteResult(
+        completedCleanedPoints: [routePoints.first, boatPos],
+        remainingPoints: [boatPos, routePoints.first],
+      );
+    }
+
+    int bestK = 0;
+    double minDistance = double.infinity;
+    LatLng bestSplitPoint = routePoints.first;
+
+    int startK = 0;
+    int endK = routePoints.length - 2;
+
+    // Constrain search window if an active waypoint index is known
+    if (activeWaypointIndex != null && activeWaypointIndex > 0) {
+      startK = (activeWaypointIndex - 2).clamp(0, endK);
+      endK = (activeWaypointIndex + 1).clamp(startK, endK);
+    }
+
+    for (int k = startK; k <= endK; k++) {
+      final p1 = routePoints[k];
+      final p2 = routePoints[k + 1];
+
+      final latA = p1.latitude;
+      final lngA = p1.longitude;
+      final latB = p2.latitude;
+      final lngB = p2.longitude;
+      final latP = boatPos.latitude;
+      final lngP = boatPos.longitude;
+
+      final dx = latB - latA;
+      final dy = lngB - lngA;
+      final segLenSq = dx * dx + dy * dy;
+
+      double t = 0.0;
+      if (segLenSq > 1e-13) {
+        t = (((latP - latA) * dx + (lngP - lngA) * dy) / segLenSq).clamp(0.0, 1.0);
+      }
+
+      final proj = LatLng(latA + t * dx, lngA + t * dy);
+      final d = haversineMeters(boatPos, proj);
+      if (d < minDistance) {
+        minDistance = d;
+        bestK = k;
+        bestSplitPoint = proj;
+      }
+    }
+
+    final completed = <LatLng>[];
+    for (int i = 0; i <= bestK; i++) {
+      completed.add(routePoints[i]);
+    }
+    completed.add(bestSplitPoint);
+
+    final remaining = <LatLng>[bestSplitPoint];
+    for (int i = bestK + 1; i < routePoints.length; i++) {
+      remaining.add(routePoints[i]);
+    }
+
+    return SplitRouteResult(
+      completedCleanedPoints: completed,
+      remainingPoints: remaining,
+    );
+  }
+
+  /// Computes a water-only curved reverse route from [startBoat] to [targetHome],
+  /// automatically shaping intermediate river channel nodes so the route curves
+  /// along the water rather than cutting across dry land.
+  static List<LatLng> computeCurvedRiverRoute({
+    required LatLng startBoat,
+    required LatLng targetHome,
+    List<LatLng>? waterBreadcrumbs,
+    List<LatLng>? safePolygon,
+  }) {
+    if (waterBreadcrumbs != null && waterBreadcrumbs.isNotEmpty) {
+      final breadcrumbRoute = computeReverseRoute(
+        boatPos: startBoat,
+        homePos: targetHome,
+        waterBreadcrumbs: waterBreadcrumbs,
+        safePolygon: safePolygon,
+      );
+      if (breadcrumbRoute.length > 2) return breadcrumbRoute;
+    }
+
+    final directDist = haversineMeters(startBoat, targetHome);
+    if (directDist <= 5.0) {
+      return [startBoat, targetHome];
+    }
+
+    final pts = <LatLng>[startBoat];
+    final int intermediateCount = directDist > 70 ? 4 : (directDist > 30 ? 3 : 2);
+
+    final dLat = targetHome.latitude - startBoat.latitude;
+    final dLng = targetHome.longitude - startBoat.longitude;
+
+    // River meander perpendicular displacement (curving into river channel corridor)
+    final perpLat = -dLng * 0.22;
+    final perpLng = dLat * 0.22;
+
+    for (int i = 1; i <= intermediateCount; i++) {
+      final t = i / (intermediateCount + 1);
+      final curveOffset = sin(t * pi);
+      final curLat = startBoat.latitude + t * dLat + perpLat * curveOffset;
+      final curLng = startBoat.longitude + t * dLng + perpLng * curveOffset;
+      pts.add(LatLng(curLat, curLng));
+    }
+
+    pts.add(targetHome);
+    return pts;
+  }
 
   /// Computes a water-only curved reverse route from [boatPos] back to [homePos].
   /// Uses [waterBreadcrumbs] recorded during the boat's outbound journey,

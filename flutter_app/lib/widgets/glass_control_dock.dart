@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +10,7 @@ import '../services/device_location_service.dart';
 import 'connection_modal.dart';
 import 'joystick_pad.dart';
 import 'liquid_glass.dart';
+import 'rth_route_test_dialog.dart';
 
 class GlassControlDock extends StatefulWidget {
   final int selectedTab;
@@ -322,7 +324,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        isAnchorActive ? 'ANCHOR ACTIVE' : 'ANCHOR HOLD',
+                        isAnchorActive ? 'ANCHORED • RELEASE' : 'ANCHOR HOLD',
                         style: LiquidGlassTheme.buttonLabel.copyWith(
                           fontSize: 12,
                           color: isAnchorActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textPrimary,
@@ -653,7 +655,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   color: LiquidGlassTheme.accentRiverOlive,
                   minHeight: 5,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -661,24 +663,138 @@ class _GlassControlDockState extends State<GlassControlDock> {
                       'WP ${mission.currentWaypointIndex + 1} / ${mission.lawnmowerWaypoints.length}',
                       style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 11),
                     ),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => mission.startMission(boat),
-                          child: const Text('START', style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontWeight: FontWeight.bold, fontSize: 11)),
-                        ),
-                        TextButton(
-                          onPressed: () => mission.pauseMission(boat),
-                          child: const Text('PAUSE', style: TextStyle(color: LiquidGlassTheme.accentAmberWarn, fontWeight: FontWeight.bold, fontSize: 11)),
-                        ),
-                        TextButton(
-                          onPressed: () => mission.cancelMission(boat),
-                          child: const Text('ABORT', style: TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontWeight: FontWeight.bold, fontSize: 11)),
-                        ),
-                      ],
+                    Text(
+                      mission.missionStatus == MissionStatus.running
+                          ? 'SWEEPING'
+                          : (mission.missionStatus == MissionStatus.paused ? 'PAUSED' : 'READY'),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: mission.missionStatus == MissionStatus.running
+                            ? LiquidGlassTheme.accentRiverOlive
+                            : (mission.missionStatus == MissionStatus.paused
+                                ? LiquidGlassTheme.accentAmberWarn
+                                : Colors.white70),
+                      ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                // Primary Action Button: START SWEEP -> PAUSE SWEEP <-> RESUME SWEEP + ABORT
+                if (mission.missionStatus == MissionStatus.idle || mission.missionStatus == MissionStatus.completed)
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: LiquidGlassButton(
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        mission.startMission(boat);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
+                      borderColor: LiquidGlassTheme.accentRiverOlive,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.play_arrow_rounded, color: LiquidGlassTheme.accentRiverOlive, size: 20),
+                          SizedBox(width: 8),
+                          Text(
+                            'START SWEEP',
+                            style: TextStyle(
+                              color: LiquidGlassTheme.accentRiverOlive,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      // PAUSE / RESUME Button
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: LiquidGlassButton(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              if (mission.missionStatus == MissionStatus.running) {
+                                mission.pauseMission(boat);
+                              } else {
+                                mission.resumeMission(boat);
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            backgroundColor: (mission.missionStatus == MissionStatus.running
+                                    ? LiquidGlassTheme.accentAmberWarn
+                                    : LiquidGlassTheme.accentRiverOlive)
+                                .withOpacity(0.2),
+                            borderColor: mission.missionStatus == MissionStatus.running
+                                ? LiquidGlassTheme.accentAmberWarn
+                                : LiquidGlassTheme.accentRiverOlive,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  mission.missionStatus == MissionStatus.running
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  color: mission.missionStatus == MissionStatus.running
+                                      ? LiquidGlassTheme.accentAmberWarn
+                                      : LiquidGlassTheme.accentRiverOlive,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  mission.missionStatus == MissionStatus.running ? 'PAUSE SWEEP' : 'RESUME SWEEP',
+                                  style: TextStyle(
+                                    color: mission.missionStatus == MissionStatus.running
+                                        ? LiquidGlassTheme.accentAmberWarn
+                                        : LiquidGlassTheme.accentRiverOlive,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // ABORT Button
+                      SizedBox(
+                        width: 95,
+                        height: 46,
+                        child: LiquidGlassButton(
+                          onTap: () {
+                            HapticFeedback.heavyImpact();
+                            mission.cancelMission(boat);
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.2),
+                          borderColor: LiquidGlassTheme.accentCoralDanger,
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.stop_rounded, color: LiquidGlassTheme.accentCoralDanger, size: 16),
+                              SizedBox(width: 4),
+                              Text(
+                                'ABORT',
+                                style: TextStyle(
+                                  color: LiquidGlassTheme.accentCoralDanger,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ],
           ),
@@ -799,6 +915,41 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+
+              // Prominent 48px TEST RTH ROUTE Button
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: LiquidGlassButton(
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    showDialog(
+                      context: context,
+                      builder: (_) => const RthRouteTestDialog(),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  borderColor: LiquidGlassTheme.accentCyanNav,
+                  backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.18),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.alt_route_rounded, size: 18, color: LiquidGlassTheme.accentCyanNav),
+                      SizedBox(width: 8),
+                      Text(
+                        'TEST RTH ROUTE (2-CLICK MAP)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: LiquidGlassTheme.accentCyanNav,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -842,6 +993,56 @@ class _GlassControlDockState extends State<GlassControlDock> {
                 value: mission.showPnrRing,
                 activeColor: LiquidGlassTheme.accentRiverOlive,
                 onChanged: (val) => mission.togglePnrRing(val),
+              ),
+              const SizedBox(height: 10),
+
+              // Two-Color Route Progress Legend Chip
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.04),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white.withOpacity(0.08)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF22C55E),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Cleaned Path',
+                      style: TextStyle(
+                        color: Color(0xFF22C55E),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 12,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFACC15),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Remaining Route',
+                      style: TextStyle(
+                        color: Color(0xFFFACC15),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               const Divider(color: Colors.white12, height: 1),

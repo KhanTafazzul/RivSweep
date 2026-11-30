@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
@@ -165,60 +164,20 @@ class _DesktopLayoutState extends State<DesktopLayout> {
                   _buildEcoButton(boat),
                   const SizedBox(width: 6),
 
-                  // Teal RTH Button
-                  LiquidGlassButton(
-                    onTap: () {
-                      HapticFeedback.mediumImpact();
-                      boat.returnToHome();
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.2),
-                    borderColor: LiquidGlassTheme.accentCyanNav,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.home_outlined, size: 16, color: LiquidGlassTheme.accentCyanNav),
-                        SizedBox(width: 6),
-                        Text(
-                          'RTH',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: LiquidGlassTheme.accentCyanNav,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ],
-                    ),
+                  // Dynamic RTH <-> CANCEL RTH Pill
+                  DynamicRthPill(
+                    isRthActive: boat.telemetry.mode == 'RTH',
+                    onTap: () => boat.toggleRth(),
                   ),
                   const SizedBox(width: 6),
 
-                  // Coral-Red STOP Button
-                  LiquidGlassButton(
-                    onTap: () {
-                      HapticFeedback.heavyImpact();
-                      boat.emergencyStop();
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.25),
-                    borderColor: LiquidGlassTheme.accentCoralDanger,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.stop_circle, size: 16, color: LiquidGlassTheme.accentCoralDanger),
-                        SizedBox(width: 6),
-                        Text(
-                          'STOP',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            color: LiquidGlassTheme.accentCoralDanger,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ],
+                  // Dynamic Emergency STOP <-> START Pill
+                  DynamicStopStartPill(
+                    isStopped: boat.telemetry.mode == 'STOP',
+                    isPaused: mission.missionStatus == MissionStatus.paused,
+                    onTap: () => boat.toggleStopStart(
+                      onResumeMission: () => mission.resumeMission(boat),
+                      onPauseMission: () => mission.pauseMission(boat),
                     ),
                   ),
                 ],

@@ -462,3 +462,117 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
     return pill;
   }
 }
+
+// ====================================================================
+// 6. DYNAMIC STATE-SYNCED ACTION PILLS (STOP <-> START & RTH)
+// ====================================================================
+
+class DynamicStopStartPill extends StatelessWidget {
+  final bool isStopped;
+  final bool isPaused;
+  final VoidCallback onTap;
+  final bool compact;
+
+  const DynamicStopStartPill({
+    super.key,
+    required this.isStopped,
+    this.isPaused = false,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = isStopped ? const Color(0xFF22C55E) : LiquidGlassTheme.accentCoralDanger;
+    final IconData icon = isStopped ? Icons.play_arrow_rounded : Icons.stop_rounded;
+    final String label = isStopped ? (isPaused ? 'RESUME' : 'START') : 'STOP';
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      child: LiquidGlassButton(
+        onTap: () {
+          HapticFeedback.heavyImpact();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(compact ? 10 : 12),
+        backgroundColor: color.withOpacity(0.22),
+        borderColor: color,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 14,
+          vertical: compact ? 5 : 8,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: compact ? 14 : 18, color: color),
+            SizedBox(width: compact ? 3 : 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: compact ? 10.5 : 12.5,
+                fontWeight: FontWeight.w900,
+                color: color,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class DynamicRthPill extends StatelessWidget {
+  final bool isRthActive;
+  final VoidCallback onTap;
+  final bool compact;
+
+  const DynamicRthPill({
+    super.key,
+    required this.isRthActive,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = isRthActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentCyanNav;
+    final IconData icon = isRthActive ? Icons.close_rounded : Icons.home_outlined;
+    final String label = isRthActive ? (compact ? 'CANCEL' : 'CANCEL RTH') : 'RTH';
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      child: LiquidGlassButton(
+        onTap: () {
+          HapticFeedback.mediumImpact();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(compact ? 10 : 12),
+        backgroundColor: color.withOpacity(isRthActive ? 0.28 : 0.20),
+        borderColor: color,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 8 : 14,
+          vertical: compact ? 5 : 8,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: compact ? 13 : 16, color: color),
+            SizedBox(width: compact ? 3 : 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: compact ? 10 : 12,
+                fontWeight: FontWeight.bold,
+                color: color,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

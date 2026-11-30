@@ -270,25 +270,72 @@ class BoatProvider extends ChangeNotifier {
     }
   }
 
+  void toggleStopStart({VoidCallback? onResumeMission, VoidCallback? onPauseMission}) {
+    if (_telemetry.mode == 'STOP') {
+      if (onResumeMission != null) {
+        onResumeMission();
+      } else {
+        setMode('MANUAL');
+      }
+    } else {
+      if (onPauseMission != null) {
+        onPauseMission();
+      }
+      emergencyStop();
+    }
+  }
+
+  void toggleRth() {
+    if (_telemetry.mode == 'RTH') {
+      setMode('MANUAL');
+    } else {
+      returnToHome();
+    }
+  }
+
   void sendConveyor(int state) {
+    _telemetry = _telemetry.copyWith(conveyor: state);
     if (_isDemoMode) {
       demo.setConveyor(state);
+      notifyListeners();
       return;
     }
     ws.sendCommand({'cmd': 'conveyor', 'state': state});
+    notifyListeners();
   }
 
   void setMode(String mode) {
+    _telemetry = _telemetry.copyWith(mode: mode);
+    if (mode == 'STOP') {
+      _telemetry = _telemetry.copyWith(speed: 0.0, conveyor: 0);
+      _leftMotorPwm = 0;
+      _rightMotorPwm = 0;
+    }
     if (_isDemoMode) {
       demo.setMode(mode);
+      notifyListeners();
       return;
     }
     ws.sendCommand({'cmd': 'mode', 'value': mode});
+    notifyListeners();
   }
 
   void emergencyStop() {
-    setMode('STOP');
-    sendConveyor(0);
+    _telemetry = _telemetry.copyWith(
+      mode: 'STOP',
+      speed: 0.0,
+      conveyor: 0,
+    );
+    _leftMotorPwm = 0;
+    _rightMotorPwm = 0;
+    if (_isDemoMode) {
+      demo.setMode('STOP');
+      demo.setConveyor(0);
+    } else {
+      ws.sendCommand({'cmd': 'mode', 'value': 'STOP'});
+      ws.sendCommand({'cmd': 'conveyor', 'state': 0});
+    }
+    notifyListeners();
   }
 
   void returnToHome() {
@@ -366,7 +413,10 @@ class BoatProvider extends ChangeNotifier {
 
   void setHeadlights(String mode) {
     _headlightMode = mode;
-    if (!_isDemoMode) {
+    _telemetry = _telemetry.copyWith(headlights: mode == 'ON');
+    if (_isDemoMode) {
+      demo.setHeadlights(mode == 'ON');
+    } else {
       ws.sendCommand({'cmd': 'headlights', 'mode': mode});
     }
     notifyListeners();
@@ -384,7 +434,9 @@ class BoatProvider extends ChangeNotifier {
 
   void toggleEcoMode() {
     _ecoMode = !_ecoMode;
-    if (!_isDemoMode) {
+    if (_isDemoMode) {
+      demo.setEco(_ecoMode);
+    } else {
       ws.sendCommand({'cmd': 'eco', 'enabled': _ecoMode});
     }
     notifyListeners();
