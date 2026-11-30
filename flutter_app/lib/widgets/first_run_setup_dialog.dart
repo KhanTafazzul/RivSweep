@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
@@ -15,6 +16,11 @@ class FirstRunSetupDialog extends StatefulWidget {
 
   /// Checks if initial setup has already been completed, and opens the wizard if not.
   static Future<void> checkAndShow(BuildContext context) async {
+    // USB flashing setup wizard is desktop-only (Windows, macOS, Linux).
+    // On Android tablets/phones, connections are made wirelessly over Wi-Fi.
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      return;
+    }
     try {
       final dir = await getApplicationSupportDirectory();
       final flagFile = File(p.join(dir.path, 'setup_wizard_completed.flag'));

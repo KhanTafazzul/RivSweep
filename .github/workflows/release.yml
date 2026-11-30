@@ -3,7 +3,7 @@ name: Release Builds & Assets
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
@@ -48,7 +48,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: "stable"
           cache: true
 
       - name: Install Flutter Dependencies
@@ -85,13 +85,13 @@ jobs:
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: "temurin"
+          java-version: "17"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: "stable"
           cache: true
 
       - name: Install Flutter Dependencies
@@ -102,7 +102,7 @@ jobs:
       - name: Build Android APK
         run: |
           cd flutter_app
-          flutter build apk --release --android-skip-build-dependency-validation
+          flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ../RivSweep-GCS-Android.apk
 
       - name: Upload Android Artifact
