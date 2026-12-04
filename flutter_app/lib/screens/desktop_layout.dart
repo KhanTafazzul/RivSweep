@@ -73,6 +73,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
                             HudTelemetryRow(compact: isNarrowDesktop),
                             const SizedBox(width: 6),
                             HudMaxLimitPill(compact: isNarrowDesktop),
+                            HudAppUpdatePill(compact: isNarrowDesktop),
                           ],
                         ),
                       ),

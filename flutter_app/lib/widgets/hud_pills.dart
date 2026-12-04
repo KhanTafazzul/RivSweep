@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
 import '../screens/connection_page.dart';
+import '../services/app_self_update_service.dart';
+import '../services/github_release_service.dart';
 import '../services/websocket_service.dart';
+import 'app_update_dialog.dart';
 import 'liquid_glass.dart';
 
 /// Shared App Emblem + 'RivSweep GCS' label + Tappable Boat Name Rename Pill.
@@ -313,6 +316,54 @@ class HudMaxLimitPill extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Live Update Pill displayed in Android & Windows HUD whenever a newer GitHub Release is available.
+class HudAppUpdatePill extends StatelessWidget {
+  final bool compact;
+
+  const HudAppUpdatePill({super.key, this.compact = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<GithubRelease?>(
+      valueListenable: AppSelfUpdateService.instance.availableUpdateNotifier,
+      builder: (context, release, _) {
+        if (release == null) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(left: compact ? 4 : 6),
+          child: LiquidGlassButton(
+            height: compact ? 30 : 36,
+            backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.24),
+            borderColor: LiquidGlassTheme.accentRiverOlive,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11, vertical: 4),
+            tooltip: 'New RivSweep GCS v${release.cleanVersion} ready — tap for 1-click update',
+            onTap: () => AppUpdateDialog.showUpdateModal(context, release),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.system_update_rounded,
+                  size: compact ? 13 : 15,
+                  color: LiquidGlassTheme.accentRiverOlive,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  compact ? 'UPDATE v${release.cleanVersion}' : 'UPDATE v${release.cleanVersion}',
+                  style: TextStyle(
+                    fontSize: compact ? 9.5 : 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

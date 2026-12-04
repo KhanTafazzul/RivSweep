@@ -80,6 +80,7 @@ class _MobileLayoutState extends State<MobileLayout> {
                               HudConnectionPill(compact: true),
                               SizedBox(width: 4),
                               HudMaxLimitPill(compact: true),
+                              HudAppUpdatePill(compact: true),
                             ],
                           ),
                         ),

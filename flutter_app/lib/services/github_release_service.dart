@@ -125,6 +125,58 @@ class GithubRelease {
     }
   }
 
+  static String normalizeVariantSlug(String? slug) {
+    final lower = (slug ?? 'esp32').trim().toLowerCase();
+    if (lower.contains('s3')) return 'esp32s3';
+    if (lower.contains('c3')) return 'esp32c3';
+    if (lower.contains('s2')) return 'esp32s2';
+    if (lower.contains('c6')) return 'esp32c6';
+    return 'esp32';
+  }
+
+  List<String> _candidateSuffixes(Esp32HardwareTarget target) {
+    switch (target) {
+      case Esp32HardwareTarget.display4Inch:
+        return ['-4inch', ''];
+      case Esp32HardwareTarget.display7Inch:
+        return ['-7inch', ''];
+      case Esp32HardwareTarget.standard:
+        return [''];
+    }
+  }
+
+  /// Resolves the exact OTA asset matching [variantSlug] (`esp32`, `esp32s3`, etc.).
+  /// Never silently downgrades e.g. `esp32s3` to `esp32`.
+  GithubReleaseAsset? otaAssetForVariant(
+    String variantSlug, {
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) {
+    final slug = normalizeVariantSlug(variantSlug);
+    for (final suffix in _candidateSuffixes(hardwareTarget)) {
+      final expected = 'rivsweep-$slug$suffix-ota.bin';
+      for (final a in assets) {
+        if (a.name.toLowerCase() == expected) return a;
+      }
+    }
+    return null;
+  }
+
+  /// Resolves the exact merged 0x0 factory asset matching [variantSlug].
+  /// Never silently falls back to another chip family.
+  GithubReleaseAsset? factoryAssetForVariant(
+    String variantSlug, {
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) {
+    final slug = normalizeVariantSlug(variantSlug);
+    for (final suffix in _candidateSuffixes(hardwareTarget)) {
+      final expected = 'rivsweep-$slug$suffix-factory.bin';
+      for (final a in assets) {
+        if (a.name.toLowerCase() == expected) return a;
+      }
+    }
+    return null;
+  }
+
   GithubReleaseAsset? otaAssetFor(Esp32HardwareTarget target) {
     final targetName = target.otaFileName;
     try {
@@ -323,6 +375,43 @@ class GithubReleaseService {
   Future<File> getCachedAssetFile(String tagName, String assetName) async {
     final dir = await _getFirmwareCacheDir(tagName);
     return File(p.join(dir.path, assetName));
+  }
+
+  /// Finds any cached factory binary matching [variantSlug] under [tagName] or any offline tag.
+  Future<File?> findCachedFactoryForVariant(
+    String variantSlug, {
+    String? preferredTagName,
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) async {
+    final slug = GithubRelease.normalizeVariantSlug(variantSlug);
+    final suffixes = switch (hardwareTarget) {
+      Esp32HardwareTarget.display4Inch => ['-4inch', ''],
+      Esp32HardwareTarget.display7Inch => ['-7inch', ''],
+      Esp32HardwareTarget.standard => [''],
+    };
+
+    if (preferredTagName != null && preferredTagName.isNotEmpty) {
+      for (final suffix in suffixes) {
+        final f = await getCachedAssetFile(preferredTagName, 'rivsweep-$slug$suffix-factory.bin');
+        if (f.existsSync() && f.lengthSync() > 100000) return f;
+      }
+    }
+
+    try {
+      final rootDir = Directory(p.join((await getApplicationSupportDirectory()).path, 'firmware_cache'));
+      if (!rootDir.existsSync()) return null;
+      final dirs = rootDir.listSync().whereType<Directory>().toList()
+        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      for (final tagDir in dirs) {
+        for (final suffix in suffixes) {
+          final candidate = File(p.join(tagDir.path, 'rivsweep-$slug$suffix-factory.bin'));
+          if (candidate.existsSync() && candidate.lengthSync() > 100000) {
+            return candidate;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Downloads an asset from GitHub with stream progress (0.0 to 1.0) and caches it.

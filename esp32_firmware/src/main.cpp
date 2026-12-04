@@ -452,7 +452,7 @@ void processCommand(const String& jsonStr) {
 }
 
 void broadcastTelemetry() {
-    StaticJsonDocument<896> doc;
+    StaticJsonDocument<1024> doc;
     doc["boat_name"]        = g_boatName;
     doc["lat"]              = sensors.hasGpsFix() ? sensors.getLat() : 0.0;
     doc["lng"]              = sensors.hasGpsFix() ? sensors.getLng() : 0.0;
@@ -481,6 +481,21 @@ void broadcastTelemetry() {
     doc["limit_enabled"]    = nav.isLimitEnabled();
     doc["limit_triggered"]  = nav.isLimitTriggered();
     doc["fw_ver"]           = FIRMWARE_VERSION;
+    doc["chip"]             =
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+        "esp32s3";
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+        "esp32c3";
+#elif defined(CONFIG_IDF_TARGET_ESP32S2)
+        "esp32s2";
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+        "esp32c6";
+#else
+        "esp32";
+#endif
+    doc["variant"]          = ESP.getChipModel();
+    doc["rev"]              = ESP.getChipRevision();
+    doc["flash_mb"]         = (uint32_t)(ESP.getFlashChipSize() / 1048576UL);
 
     String jsonStr;
     serializeJson(doc, jsonStr);
@@ -498,9 +513,24 @@ void broadcastTelemetry() {
 void setupOtaServer() {
     // GET /version: Query firmware version, board identity, and sketch memory
     server.on("/version", HTTP_GET, []() {
-        StaticJsonDocument<256> doc;
+        StaticJsonDocument<384> doc;
         doc["fw_ver"] = FIRMWARE_VERSION;
         doc["boat_name"] = g_boatName;
+        doc["chip"] =
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+            "esp32s3";
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+            "esp32c3";
+#elif defined(CONFIG_IDF_TARGET_ESP32S2)
+            "esp32s2";
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+            "esp32c6";
+#else
+            "esp32";
+#endif
+        doc["variant"] = ESP.getChipModel();
+        doc["rev"] = ESP.getChipRevision();
+        doc["flash_mb"] = (uint32_t)(ESP.getFlashChipSize() / 1048576UL);
         doc["board"] =
 #if defined(DISPLAY_7INCH)
             "esp32-7inch";

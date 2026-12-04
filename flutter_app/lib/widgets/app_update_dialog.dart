@@ -45,26 +45,21 @@ class AppUpdateDialog extends StatefulWidget {
     _alreadyCheckedThisSession = true;
 
     try {
-      final releases = await GithubReleaseService.instance.fetchReleases(forceRefresh: true);
-      if (releases.isEmpty) {
-        if (userTriggered && context.mounted) {
-          LiquidGlassToast.show(context, 'No releases found on GitHub.');
-        }
-        return;
-      }
-
-      final latest = releases.first;
-      final bool isAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(latest);
-
-      if (isAvail && context.mounted) {
+      final latest = await AppSelfUpdateService.instance.checkForUpdate(forceRefresh: true);
+      if (latest != null && context.mounted) {
         showUpdateModal(context, latest);
       } else if (userTriggered && context.mounted) {
-        LiquidGlassToast.show(
-          context,
-          'RivSweep GCS is up to date (Installed: v${AppSelfUpdateService.kAppInstalledVersion}).',
-          icon: Icons.verified_rounded,
-          accentColor: LiquidGlassTheme.accentRiverOlive,
-        );
+        final releases = GithubReleaseService.instance.releases;
+        if (releases.isEmpty) {
+          LiquidGlassToast.show(context, 'No releases found on GitHub.');
+        } else {
+          LiquidGlassToast.show(
+            context,
+            'RivSweep GCS is up to date (Installed: v${AppSelfUpdateService.kAppInstalledVersion}).',
+            icon: Icons.verified_rounded,
+            accentColor: LiquidGlassTheme.accentRiverOlive,
+          );
+        }
       }
     } catch (e) {
       if (userTriggered && context.mounted) {
@@ -207,25 +202,26 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Version Strip
+                        // Version Strip (Responsive Wrap for narrow 390px Phones)
                         LiquidGlassLens(
                           variant: LiquidGlassVariant.recessedWell,
                           borderRadius: BorderRadius.circular(14),
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.info_outline, size: 16, color: Colors.white70),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Installed: v${AppSelfUpdateService.kAppInstalledVersion}',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                  ),
-                                ],
+                              const Icon(Icons.info_outline, size: 15, color: Colors.white70),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Installed: v${AppSelfUpdateService.kAppInstalledVersion}',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                              const Icon(Icons.arrow_forward_rounded, size: 16, color: LiquidGlassTheme.accentRiverOlive),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 6),
+                                child: Icon(Icons.arrow_forward_rounded, size: 15, color: LiquidGlassTheme.accentRiverOlive),
+                              ),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
@@ -238,7 +234,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                                   style: const TextStyle(
                                     color: LiquidGlassTheme.accentRiverOlive,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     fontFeatures: [FontFeature.tabularFigures()],
                                   ),
                                 ),
@@ -367,8 +363,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             Flexible(
                               child: Text(
                                 isCurrentAndroid
-                                    ? 'INSTALL UPDATE NOW (APK)'
-                                    : (isCurrentWindows ? 'UPDATE THIS PC NOW (EXE)' : 'UPDATE APP NOW'),
+                                    ? '1-CLICK DOWNLOAD & INSTALL v${rel.cleanVersion}'
+                                    : (isCurrentWindows
+                                        ? 'UPDATE THIS PC NOW (v${rel.cleanVersion})'
+                                        : 'UPDATE APP NOW (v${rel.cleanVersion})'),
                                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -379,27 +377,43 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       const SizedBox(height: 10),
 
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          LiquidGlassButton(
-                            borderRadius: BorderRadius.circular(10),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            onTap: () => _openUrl('https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}'),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.open_in_new_rounded, size: 14, color: Colors.white70),
-                                SizedBox(width: 6),
-                                Text('View on GitHub', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                              ],
+                          Expanded(
+                            child: LiquidGlassButton(
+                              borderRadius: BorderRadius.circular(10),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              onTap: () => _openUrl('https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}'),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.open_in_new_rounded, size: 13, color: Colors.white70),
+                                  SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      'View on GitHub',
+                                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          LiquidGlassButton(
-                            borderRadius: BorderRadius.circular(10),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            isDisabled: _isDownloading,
-                            onTap: () => Navigator.of(context).pop(),
-                            child: const Text('Remind Me Later', style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 11)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: LiquidGlassButton(
+                              borderRadius: BorderRadius.circular(10),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              isDisabled: _isDownloading,
+                              onTap: () => Navigator.of(context).pop(),
+                              child: const Center(
+                                child: Text(
+                                  'Remind Me Later',
+                                  style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 11),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),

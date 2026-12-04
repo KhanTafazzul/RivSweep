@@ -7,6 +7,7 @@ import 'providers/mission_provider.dart';
 import 'screens/splash_screen.dart';
 import 'services/database_service.dart';
 import 'widgets/liquid_glass.dart';
+import 'widgets/usb_esp32_slide_popup.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -125,6 +126,21 @@ class RiverBoatApp extends StatelessWidget {
           ),
           fontFamily: 'Roboto',
         ),
+        builder: (context, child) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (child != null) child,
+              Overlay(
+                initialEntries: [
+                  OverlayEntry(
+                    builder: (_) => const UsbEsp32SlidePopup(),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
         home: const LiquidGlassSplashScreen(),
       ),
     );

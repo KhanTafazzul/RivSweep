@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../providers/boat_provider.dart';
+import 'board_detector_service.dart';
 import 'github_release_service.dart';
 
 enum WifiOtaStage {
@@ -41,12 +42,23 @@ class WifiOtaService {
     required void Function(WifiOtaProgress progress) onProgress,
     bool forceRedownload = false,
   }) async {
-    final otaAsset = release.otaAssetFor(hardwareTarget);
+    final activeBoard = BoardDetectorService.instance.wifiBoard ??
+        BoardDetectorService.instance.activeBoard;
+    final variantSlug = GithubRelease.normalizeVariantSlug(
+      activeBoard?.chipVariantSlug ?? boat.telemetry.chip,
+    );
+    final variantLabel = activeBoard?.displayModelLabel ?? variantSlug.toUpperCase();
+    final otaAsset = release.otaAssetForVariant(
+          variantSlug,
+          hardwareTarget: hardwareTarget,
+        ) ??
+        (variantSlug == 'esp32' ? release.otaAssetFor(hardwareTarget) : null);
+
     if (otaAsset == null) {
-      onProgress(const WifiOtaProgress(
+      onProgress(WifiOtaProgress(
         stage: WifiOtaStage.error,
         progress: 0.0,
-        message: 'No wireless OTA binary found in release assets.',
+        message: 'No wireless OTA build found for $variantLabel in ${release.tagName}. Select a release that includes $variantSlug.',
       ));
       return false;
     }

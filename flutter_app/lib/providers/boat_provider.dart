@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/telemetry.dart';
 import '../models/flow_vector.dart';
+import '../services/board_detector_service.dart';
 import '../services/crypto_service.dart';
 import '../services/github_release_service.dart';
 import '../services/serial_service.dart';
@@ -122,7 +123,8 @@ class BoatProvider extends ChangeNotifier {
 
     _usbPortListener = () => notifyListeners();
     UsbFlashService.instance.activePortNotifier.addListener(_usbPortListener!);
-    UsbFlashService.instance.startWatching();
+    BoardDetectorService.instance.detectedBoardNotifier.addListener(_usbPortListener!);
+    BoardDetectorService.instance.startWatching();
   }
 
   // Getters
@@ -526,32 +528,44 @@ class BoatProvider extends ChangeNotifier {
   }
 
   /// Post-Flash USB Auto-Connect Sequence:
-  /// Waits 1.5s for ESP32 boot, provisions Boat Name + Wi-Fi + Owner Profile via USB Serial,
-  /// binds live USB session immediately, and triggers silent Windows Wi-Fi join.
+  /// Waits 2.2s for native USB boards (`ESP32-S3`/`C3`/`S2`/`C6`) to re-enumerate
+  /// after `hard-reset`, opens Serial at `115200` baud, provisions Boat NVS identity
+  /// (unless [preserveExistingNvs] is true), binds live USB session immediately,
+  /// and triggers silent Windows Wi-Fi join.
   Future<bool> completeUsbPostFlashConnection({
     required String port,
     required String boatName,
+    bool preserveExistingNvs = false,
   }) async {
     final cleanedName = boatName.trim().isNotEmpty ? boatName.trim() : _boatName;
-    _boatName = cleanedName;
-    DatabaseService.instance.saveSetting('boat_name', cleanedName);
+    if (!preserveExistingNvs) {
+      _boatName = cleanedName;
+      DatabaseService.instance.saveSetting('boat_name', cleanedName);
+    }
 
-    await Future.delayed(const Duration(milliseconds: 1500));
-    final serialOk = await BoatSerialService.instance.open(port, baud: 115200);
+    await Future.delayed(const Duration(milliseconds: 2200));
+    final refreshedPorts = await UsbFlashService.instance.scanNow();
+    final targetPort = refreshedPorts.any((p) => p.port == port)
+        ? port
+        : (refreshedPorts.isNotEmpty ? refreshedPorts.first.port : port);
+
+    final serialOk = await BoatSerialService.instance.open(targetPort, baud: 115200);
     if (serialOk) {
       _isUsbConnected = true;
-      await BoatSerialService.instance.sendCommand({
-        'cmd': 'provision_boat',
-        'boat_name': cleanedName,
-        'ssid': _softApSsid,
-        'pass': _softApPass,
-        'psk': crypto.presharedKey,
-        'owner_name': _ownerName,
-        'owner_mobile': _ownerMobile,
-        'owner_whatsapp': _ownerWhatsapp,
-        'owner_instagram': _ownerInstagram,
-        'owner_email': _ownerEmail,
-      });
+      if (!preserveExistingNvs) {
+        await BoatSerialService.instance.sendCommand({
+          'cmd': 'provision_boat',
+          'boat_name': cleanedName,
+          'ssid': _softApSsid,
+          'pass': _softApPass,
+          'psk': crypto.presharedKey,
+          'owner_name': _ownerName,
+          'owner_mobile': _ownerMobile,
+          'owner_whatsapp': _ownerWhatsapp,
+          'owner_instagram': _ownerInstagram,
+          'owner_email': _ownerEmail,
+        });
+      }
     }
     notifyListeners();
 
@@ -639,6 +653,9 @@ class BoatProvider extends ChangeNotifier {
 
   void _onNewTelemetry(TelemetryData data) {
     _telemetry = data;
+    if (!_isDemoMode && isConnected) {
+      BoardDetectorService.instance.updateFromWifiTelemetry(data);
+    }
 
     // Handle LOITER mode countdown timer
     if (data.mode == 'LOITER') {
@@ -964,6 +981,7 @@ class BoatProvider extends ChangeNotifier {
   void dispose() {
     if (_usbPortListener != null) {
       UsbFlashService.instance.activePortNotifier.removeListener(_usbPortListener!);
+      BoardDetectorService.instance.detectedBoardNotifier.removeListener(_usbPortListener!);
     }
     _wsTelemetrySub?.cancel();
     _wsStatusSub?.cancel();

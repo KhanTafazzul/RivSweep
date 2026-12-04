@@ -29,6 +29,10 @@ class TelemetryData {
   final bool limitEnabled;
   final bool limitTriggered;
   final String fwVer;
+  final String chip;
+  final String variant;
+  final int chipRev;
+  final int flashMb;
 
   const TelemetryData({
     required this.lat,
@@ -59,6 +63,10 @@ class TelemetryData {
     this.limitEnabled = true,
     this.limitTriggered = false,
     this.fwVer = '1.0.0',
+    this.chip = 'esp32',
+    this.variant = 'ESP32',
+    this.chipRev = 0,
+    this.flashMb = 4,
   });
 
   factory TelemetryData.initial() {
@@ -124,6 +132,10 @@ class TelemetryData {
       limitEnabled: json['limit_enabled'] as bool? ?? true,
       limitTriggered: json['limit_triggered'] as bool? ?? false,
       fwVer: json['fw_ver'] as String? ?? '1.0.0',
+      chip: (json['chip'] as String? ?? 'esp32').toLowerCase(),
+      variant: json['variant'] as String? ?? 'ESP32',
+      chipRev: (json['rev'] as num?)?.toInt() ?? 0,
+      flashMb: (json['flash_mb'] as num?)?.toInt() ?? 4,
     );
   }
 
@@ -157,6 +169,10 @@ class TelemetryData {
       'limit_enabled': limitEnabled,
       'limit_triggered': limitTriggered,
       'fw_ver': fwVer,
+      'chip': chip,
+      'variant': variant,
+      'rev': chipRev,
+      'flash_mb': flashMb,
     };
   }
 
@@ -189,6 +205,10 @@ class TelemetryData {
     bool? limitEnabled,
     bool? limitTriggered,
     String? fwVer,
+    String? chip,
+    String? variant,
+    int? chipRev,
+    int? flashMb,
   }) {
     return TelemetryData(
       lat: lat ?? this.lat,
@@ -219,6 +239,10 @@ class TelemetryData {
       limitEnabled: limitEnabled ?? this.limitEnabled,
       limitTriggered: limitTriggered ?? this.limitTriggered,
       fwVer: fwVer ?? this.fwVer,
+      chip: chip ?? this.chip,
+      variant: variant ?? this.variant,
+      chipRev: chipRev ?? this.chipRev,
+      flashMb: flashMb ?? this.flashMb,
     );
   }
 

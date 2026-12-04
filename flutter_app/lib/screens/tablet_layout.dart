@@ -79,6 +79,7 @@ class _TabletLayoutState extends State<TabletLayout> {
                                 HudTelemetryRow(compact: isCompact),
                                 const SizedBox(width: 4),
                                 const HudMaxLimitPill(compact: true),
+                                const HudAppUpdatePill(compact: true),
                               ],
                             ),
                           ),
