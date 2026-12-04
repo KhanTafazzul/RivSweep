@@ -5,13 +5,18 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v1.5.0)"
+        required: false
+        default: "v1.5.0"
 
 permissions:
   contents: write
 
 jobs:
   build-esp32:
-    name: Build ESP32 Firmware & OTA Assets
+    name: Build ESP32 Firmware & OTA Assets (All 5 Chips)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -47,6 +52,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.41.9"
           channel: "stable"
           cache: true
 
@@ -74,6 +80,106 @@ jobs:
             RivSweep-GCS-Windows.exe
             RivSweep-GCS-Windows-Portable-x64.zip
 
+  build-linux:
+    name: Build RivSweep GCS Linux App
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK3 & SQLite Desktop Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libsqlite3-dev
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd flutter_app
+          flutter pub get
+
+      - name: Build Linux Release Bundle
+        run: |
+          cd flutter_app
+          flutter build linux --release
+          tar -czf ../RivSweep-GCS-Linux-x64.tar.gz -C build/linux/x64/release/bundle .
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-binary
+          path: RivSweep-GCS-Linux-x64.tar.gz
+
+  build-macos:
+    name: Build RivSweep GCS macOS App
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd flutter_app
+          flutter pub get
+
+      - name: Build macOS Release App
+        run: |
+          cd flutter_app
+          flutter build macos --release
+          cd build/macos/Build/Products/Release
+          zip -r ../../../../../../RivSweep-GCS-macOS.zip river_boat_controller.app
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-binary
+          path: RivSweep-GCS-macOS.zip
+
+  build-web:
+    name: Build RivSweep GCS Web Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter Dependencies
+        run: |
+          cd flutter_app
+          flutter pub get
+
+      - name: Build Web Release
+        run: |
+          cd flutter_app
+          flutter build web --release --no-wasm-dry-run
+          cd build/web
+          zip -r ../../../RivSweep-GCS-Web.zip .
+
+      - name: Upload Web Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: RivSweep-GCS-Web.zip
+
   build-android:
     name: Build RivSweep GCS Android App
     runs-on: ubuntu-latest
@@ -99,8 +205,9 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.41.9"
           channel: "stable"
-          cache: true
+          cache: false
 
       - name: Install Flutter Dependencies
         run: |
@@ -114,9 +221,17 @@ jobs:
         run: |
           chmod +x flutter_app/android/gradlew
           cd flutter_app
-          flutter build apk --release
+          set -o pipefail
+          flutter build apk --release --android-skip-build-dependency-validation 2>&1 | tee ../android-build.log
           ls -lh build/app/outputs/flutter-apk/app-release.apk
           cp build/app/outputs/flutter-apk/app-release.apk ../RivSweep-GCS-Android.apk
+
+      - name: Upload Android Build Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: android-build.log
 
       - name: Upload Android Artifact
         uses: actions/upload-artifact@v4
@@ -126,8 +241,8 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-esp32, build-windows, build-android]
-    if: always() && !cancelled() && (needs.build-windows.result == 'success' || needs.build-esp32.result == 'success' || needs.build-android.result == 'success')
+    needs: [build-esp32, build-windows, build-linux, build-macos, build-web, build-android]
+    if: always() && !cancelled() && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-macos.result == 'success' || needs.build-web.result == 'success' || needs.build-esp32.result == 'success' || needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -147,6 +262,27 @@ jobs:
           name: windows-binary
           path: release_assets
 
+      - name: Download Linux Artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: linux-binary
+          path: release_assets
+
+      - name: Download macOS Artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: macos-binary
+          path: release_assets
+
+      - name: Download Web Artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: web-bundle
+          path: release_assets
+
       - name: Download Android Artifact
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -157,11 +293,14 @@ jobs:
       - name: Create GitHub Release & Upload Assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'v1.4.2' }}
+          tag_name: ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'v1.5.0' }}
           files: |
             release_assets/rivsweep-*.bin
             release_assets/RivSweep-GCS-Windows.exe
             release_assets/RivSweep-GCS-Windows-Portable-x64.zip
+            release_assets/RivSweep-GCS-Linux-x64.tar.gz
+            release_assets/RivSweep-GCS-macOS.zip
+            release_assets/RivSweep-GCS-Web.zip
             release_assets/RivSweep-GCS-Android.apk
           fail_on_unmatched_files: false
           generate_release_notes: true

@@ -115,23 +115,44 @@ class GithubRelease {
   }
 
   /// Returns true when this release carries a valid >1MB desktop/mobile installer
-  /// for the active OS (`RivSweep-GCS-*.exe`/`.zip` on Windows, `.apk` on Android).
+  /// for the active OS (`RivSweep-GCS-*.exe`/`.zip` on Windows, `.apk` on Android,
+  /// `.tar.gz`/`.AppImage` on Linux, `macos*.zip`/`.dmg` on macOS).
   bool hasValidPlatformInstaller({
     required bool isWindows,
     required bool isAndroid,
+    bool isLinux = false,
+    bool isMacos = false,
     int minBytes = 1000000,
   }) {
     if (isFirmwareOnlyRelease) return false;
     if (isWindows) {
       return assets.any((a) {
         final lower = a.name.toLowerCase();
-        return (lower.endsWith('.exe') || lower.endsWith('.zip')) && a.size > minBytes;
+        return (lower.contains('windows') || lower.contains('portable')) &&
+            (lower.endsWith('.exe') || lower.endsWith('.zip')) &&
+            a.size > minBytes;
       });
     }
     if (isAndroid) {
       return assets.any(
         (a) => a.name.toLowerCase().endsWith('.apk') && a.size > minBytes,
       );
+    }
+    if (isLinux) {
+      return assets.any((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('linux') &&
+            (lower.endsWith('.tar.gz') || lower.endsWith('.appimage') || lower.endsWith('.zip')) &&
+            a.size > minBytes;
+      });
+    }
+    if (isMacos) {
+      return assets.any((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('macos') &&
+            (lower.endsWith('.zip') || lower.endsWith('.dmg')) &&
+            a.size > minBytes;
+      });
     }
     return false;
   }
@@ -254,7 +275,44 @@ class GithubRelease {
 
   GithubReleaseAsset? get windowsZipAsset {
     try {
-      return assets.firstWhere((a) => a.name.toLowerCase().contains('portable') || a.name.endsWith('.zip'));
+      return assets.firstWhere((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('windows') && lower.endsWith('.zip');
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get linuxAppAsset {
+    try {
+      return assets.firstWhere((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('linux') &&
+            (lower.endsWith('.tar.gz') || lower.endsWith('.appimage') || lower.endsWith('.zip'));
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get macosAppAsset {
+    try {
+      return assets.firstWhere((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('macos') && (lower.endsWith('.zip') || lower.endsWith('.dmg'));
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  GithubReleaseAsset? get webAppAsset {
+    try {
+      return assets.firstWhere((a) {
+        final lower = a.name.toLowerCase();
+        return lower.contains('web') && lower.endsWith('.zip');
+      });
     } catch (_) {
       return null;
     }

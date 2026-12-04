@@ -1,7 +1,7 @@
 name: river_boat_controller
 description: "Cross-platform offline-first control and mapping suite for autonomous river-cleaning boat."
 publish_to: 'none'
-version: 1.4.2+8
+version: 1.5.0+9
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

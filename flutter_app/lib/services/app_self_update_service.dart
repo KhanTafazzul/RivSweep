@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'github_release_service.dart';
 
 class AppSelfUpdateService {
-  static const String kAppInstalledVersion = '1.4.2';
+  static const String kAppInstalledVersion = '1.5.0';
   static const String kPendingUpdateVersionKey = 'pending_update_version';
   static const String kDismissedUpdateVersionKey = 'dismissed_app_update_version';
   static const int kMinInstallerBytes = 1000000;
@@ -141,10 +141,14 @@ class AppSelfUpdateService {
     bool requirePlatformInstaller = true,
     bool? isWindowsOverride,
     bool? isAndroidOverride,
+    bool? isLinuxOverride,
+    bool? isMacosOverride,
   }) {
     final installed = normalizeVersionString(installedOverride ?? installedVersion);
     final isWin = isWindowsOverride ?? (!kIsWeb && Platform.isWindows);
     final isAnd = isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+    final isLin = isLinuxOverride ?? (!kIsWeb && Platform.isLinux);
+    final isMac = isMacosOverride ?? (!kIsWeb && Platform.isMacOS);
 
     GithubRelease? best;
     for (final rel in releases) {
@@ -157,6 +161,8 @@ class AppSelfUpdateService {
           !rel.hasValidPlatformInstaller(
             isWindows: isWin,
             isAndroid: isAnd,
+            isLinux: isLin,
+            isMacos: isMac,
             minBytes: kMinInstallerBytes,
           )) {
         continue;
@@ -217,15 +223,21 @@ class AppSelfUpdateService {
     bool requirePlatformInstaller = false,
     bool? isWindowsOverride,
     bool? isAndroidOverride,
+    bool? isLinuxOverride,
+    bool? isMacosOverride,
   }) {
     if (release == null || release.isFirmwareOnlyRelease) return false;
     if (compareSemVer(release.cleanVersion, installedVersion) <= 0) return false;
     if (requirePlatformInstaller) {
       final isWin = isWindowsOverride ?? (!kIsWeb && Platform.isWindows);
       final isAnd = isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+      final isLin = isLinuxOverride ?? (!kIsWeb && Platform.isLinux);
+      final isMac = isMacosOverride ?? (!kIsWeb && Platform.isMacOS);
       return release.hasValidPlatformInstaller(
         isWindows: isWin,
         isAndroid: isAnd,
+        isLinux: isLin,
+        isMacos: isMac,
         minBytes: kMinInstallerBytes,
       );
     }
@@ -298,8 +310,42 @@ class AppSelfUpdateService {
         }
         onProgress(1.0, 'Package installer opened!');
         return true;
+      } else if (Platform.isLinux) {
+        final linuxAsset = release.linuxAppAsset;
+        if (linuxAsset == null) {
+          onProgress(0.0, 'No Linux archive found in GitHub release assets.');
+          return false;
+        }
+        onProgress(0.05, 'Downloading ${linuxAsset.name}...');
+        final file = await GithubReleaseService.instance.downloadAsset(
+          tagName: release.tagName,
+          asset: linuxAsset,
+          forceRefresh: true,
+          onProgress: (p) => onProgress(p * 0.94, 'Downloading Linux build: ${(p * 100).toStringAsFixed(0)}%'),
+        );
+        onProgress(0.98, 'Opening Linux release archive...');
+        await OpenFilex.open(file.path);
+        onProgress(1.0, 'Downloaded ${linuxAsset.name} (${file.path})!');
+        return true;
+      } else if (Platform.isMacOS) {
+        final macAsset = release.macosAppAsset;
+        if (macAsset == null) {
+          onProgress(0.0, 'No macOS bundle found in GitHub release assets.');
+          return false;
+        }
+        onProgress(0.05, 'Downloading ${macAsset.name}...');
+        final file = await GithubReleaseService.instance.downloadAsset(
+          tagName: release.tagName,
+          asset: macAsset,
+          forceRefresh: true,
+          onProgress: (p) => onProgress(p * 0.94, 'Downloading macOS build: ${(p * 100).toStringAsFixed(0)}%'),
+        );
+        onProgress(0.98, 'Opening macOS release archive...');
+        await OpenFilex.open(file.path);
+        onProgress(1.0, 'Downloaded ${macAsset.name}!');
+        return true;
       } else {
-        onProgress(0.0, 'Self-update is supported on Windows and Android.');
+        onProgress(0.0, 'Self-update is supported on Windows, Linux, macOS, and Android.');
         return false;
       }
     } catch (e) {

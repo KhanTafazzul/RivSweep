@@ -141,11 +141,16 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final apkAsset = rel.androidAppAsset;
     final winZipAsset = rel.windowsZipAsset;
     final winExeAsset = rel.windowsAppAsset;
+    final linuxAsset = rel.linuxAppAsset;
+    final macAsset = rel.macosAppAsset;
+    final webAsset = rel.webAppAsset;
     final activeChip = BoardDetectorService.instance.effectiveChipSlug;
     final otaAsset = rel.otaAssetForVariant(activeChip);
 
     final isCurrentAndroid = !kIsWeb && Platform.isAndroid;
     final isCurrentWindows = !kIsWeb && Platform.isWindows;
+    final isCurrentLinux = !kIsWeb && Platform.isLinux;
+    final isCurrentMacos = !kIsWeb && Platform.isMacOS;
 
     return Center(
       child: Padding(
@@ -312,6 +317,44 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           url: winExeAsset?.browserDownloadUrl,
                           isTargetPlatform: isCurrentWindows,
                         ),
+                        const SizedBox(height: 8),
+                        _buildFormatTile(
+                          icon: Icons.terminal_rounded,
+                          title: 'Linux Desktop (x64 GTK3)',
+                          fileName: linuxAsset?.name ?? 'RivSweep-GCS-Linux-x64.tar.gz',
+                          sizeText: linuxAsset != null && linuxAsset.size > 0
+                              ? _formatBytes(linuxAsset.size)
+                              : 'Release Page',
+                          desc: 'Native 64-bit Linux bundle with Liquid Glass HUD & offline SQLite.',
+                          url: linuxAsset?.browserDownloadUrl ??
+                              'https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}',
+                          isTargetPlatform: isCurrentLinux,
+                        ),
+                        const SizedBox(height: 8),
+                        _buildFormatTile(
+                          icon: Icons.laptop_mac_rounded,
+                          title: 'macOS Desktop App',
+                          fileName: macAsset?.name ?? 'RivSweep-GCS-macOS.zip',
+                          sizeText: macAsset != null && macAsset.size > 0
+                              ? _formatBytes(macAsset.size)
+                              : 'Release Page',
+                          desc: 'Native Apple macOS app bundle.',
+                          url: macAsset?.browserDownloadUrl ??
+                              'https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}',
+                          isTargetPlatform: isCurrentMacos,
+                        ),
+                        if (webAsset != null) ...[
+                          const SizedBox(height: 8),
+                          _buildFormatTile(
+                            icon: Icons.public_rounded,
+                            title: 'Web PWA Bundle',
+                            fileName: webAsset.name,
+                            sizeText: _formatBytes(webAsset.size),
+                            desc: 'Static Flutter Web build ready for Nginx / GitHub Pages hosting.',
+                            url: webAsset.browserDownloadUrl,
+                            isTargetPlatform: kIsWeb,
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         if (otaAsset != null)
                           _buildFormatTile(
