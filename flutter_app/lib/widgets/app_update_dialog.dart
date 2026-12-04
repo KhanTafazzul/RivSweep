@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_self_update_service.dart';
+import '../services/board_detector_service.dart';
 import '../services/github_release_service.dart';
 import 'liquid_glass.dart';
 
@@ -45,8 +46,14 @@ class AppUpdateDialog extends StatefulWidget {
     _alreadyCheckedThisSession = true;
 
     try {
-      final latest = await AppSelfUpdateService.instance.checkForUpdate(forceRefresh: true);
-      if (latest != null && context.mounted) {
+      final latest = await AppSelfUpdateService.instance.checkForUpdate(
+        forceRefresh: true,
+        respectDismissed: !userTriggered,
+      );
+      final installedVer = AppSelfUpdateService.instance.installedVersion;
+      if (latest != null &&
+          AppSelfUpdateService.compareSemVer(latest.cleanVersion, installedVer) > 0 &&
+          context.mounted) {
         showUpdateModal(context, latest);
       } else if (userTriggered && context.mounted) {
         final releases = GithubReleaseService.instance.releases;
@@ -55,7 +62,7 @@ class AppUpdateDialog extends StatefulWidget {
         } else {
           LiquidGlassToast.show(
             context,
-            'RivSweep GCS is up to date (Installed: v${AppSelfUpdateService.kAppInstalledVersion}).',
+            'RivSweep GCS is up to date (Installed: v$installedVer).',
             icon: Icons.verified_rounded,
             accentColor: LiquidGlassTheme.accentRiverOlive,
           );
@@ -134,7 +141,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     final apkAsset = rel.androidAppAsset;
     final winZipAsset = rel.windowsZipAsset;
     final winExeAsset = rel.windowsAppAsset;
-    final otaAsset = rel.otaAsset;
+    final activeChip = BoardDetectorService.instance.effectiveChipSlug;
+    final otaAsset = rel.otaAssetForVariant(activeChip);
 
     final isCurrentAndroid = !kIsWeb && Platform.isAndroid;
     final isCurrentWindows = !kIsWeb && Platform.isWindows;
@@ -213,7 +221,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(
-                                  'Installed: v${AppSelfUpdateService.kAppInstalledVersion}',
+                                  'Installed: v${AppSelfUpdateService.instance.installedVersion}',
                                   style: const TextStyle(color: Colors.white70, fontSize: 11.5),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -273,9 +281,14 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           icon: Icons.android_rounded,
                           title: 'Android Phone & Tablet',
                           fileName: apkAsset?.name ?? 'RivSweep-GCS-Android.apk',
-                          sizeText: _formatBytes(apkAsset?.size ?? 0),
-                          desc: 'Full APK package with adaptive tablet HUD & touch joystick.',
-                          url: apkAsset?.browserDownloadUrl,
+                          sizeText: apkAsset != null && apkAsset.size > 0
+                              ? _formatBytes(apkAsset.size)
+                              : 'Release Page',
+                          desc: apkAsset != null
+                              ? 'Full APK package with adaptive tablet HUD & touch joystick.'
+                              : 'Download Android APK from the GitHub Release page.',
+                          url: apkAsset?.browserDownloadUrl ??
+                              'https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}',
                           isTargetPlatform: isCurrentAndroid,
                         ),
                         const SizedBox(height: 8),
@@ -285,7 +298,8 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           fileName: winZipAsset?.name ?? 'RivSweep-GCS-Windows-Portable-x64.zip',
                           sizeText: _formatBytes(winZipAsset?.size ?? 0),
                           desc: 'Standalone ZIP archive. Extract anywhere and launch immediately.',
-                          url: winZipAsset?.browserDownloadUrl,
+                          url: winZipAsset?.browserDownloadUrl ??
+                              'https://github.com/KhanTafazzul/RivSweep/releases/tag/${rel.tagName}',
                           isTargetPlatform: false,
                         ),
                         const SizedBox(height: 8),
@@ -405,11 +419,18 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                               borderRadius: BorderRadius.circular(10),
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                               isDisabled: _isDownloading,
-                              onTap: () => Navigator.of(context).pop(),
+                              onTap: () async {
+                                await AppSelfUpdateService.instance.dismissAppUpdateVersion(
+                                  rel.cleanVersion,
+                                );
+                                if (context.mounted) {
+                                  Navigator.of(context).pop();
+                                }
+                              },
                               child: const Center(
                                 child: Text(
-                                  'Remind Me Later',
-                                  style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 11),
+                                  'Later',
+                                  style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 11.5, fontWeight: FontWeight.w700),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),

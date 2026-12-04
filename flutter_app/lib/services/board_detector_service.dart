@@ -66,6 +66,16 @@ class BoardDetectorService extends ChangeNotifier {
   final ValueNotifier<DetectedEspBoard?> wifiBoardNotifier = ValueNotifier(null);
   final ValueNotifier<bool> isProbingNotifier = ValueNotifier(false);
   final ValueNotifier<String?> probeErrorNotifier = ValueNotifier(null);
+  final ValueNotifier<String?> manualChipSlugNotifier = ValueNotifier(null);
+
+  static const List<({String? slug, String label, String badge})> chipSelectorOptions = [
+    (slug: null, label: 'Auto-Detect', badge: 'AUTO'),
+    (slug: 'esp32s3', label: 'ESP32-S3', badge: 'esp32s3'),
+    (slug: 'esp32', label: 'ESP32 (Classic)', badge: 'esp32'),
+    (slug: 'esp32c3', label: 'ESP32-C3', badge: 'esp32c3'),
+    (slug: 'esp32s2', label: 'ESP32-S2', badge: 'esp32s2'),
+    (slug: 'esp32c6', label: 'ESP32-C6', badge: 'esp32c6'),
+  ];
 
   final Map<String, DetectedEspBoard> _cacheByPortAndMac = {};
   VoidCallback? _portListener;
@@ -79,7 +89,45 @@ class BoardDetectorService extends ChangeNotifier {
   DetectedEspBoard? get activeBoard => usbBoard ?? wifiBoard;
   bool get isProbing => isProbingNotifier.value;
   String? get probeError => probeErrorNotifier.value;
+  String? get manualChipSlug => manualChipSlugNotifier.value;
+  bool get isManualChipOverride => manualChipSlugNotifier.value != null;
+  bool get isAutoDetectFailed =>
+      probeErrorNotifier.value != null && !(usbBoard?.isProbedFromEsptool ?? false);
   int get hotPlugEventSeq => _hotPlugEventSeq;
+
+  String get effectiveChipSlug =>
+      manualChipSlugNotifier.value ?? activeBoard?.chipVariantSlug ?? 'esp32';
+
+  String get effectiveChipLabel {
+    final override = manualChipSlugNotifier.value;
+    if (override != null) {
+      return normalizeChipVariant(override).$2;
+    }
+    return activeBoard?.displayModelLabel ?? 'ESP32';
+  }
+
+  String get chipSelectorSummary {
+    final override = manualChipSlugNotifier.value;
+    if (override != null) {
+      return '${normalizeChipVariant(override).$2} (Manual)';
+    }
+    if (isProbing) return 'Detecting Chip...';
+    if (isAutoDetectFailed) return 'Auto-Detect Failed — Select Chip';
+    if (activeBoard != null) {
+      return '${activeBoard!.displayModelLabel} (Auto-Detected)';
+    }
+    return 'Auto-Detect';
+  }
+
+  void setManualChipOverride(String? slug) {
+    final normalized = (slug == null || slug.trim().isEmpty || slug.trim().toLowerCase() == 'auto')
+        ? null
+        : normalizeChipVariant(slug).$1;
+    if (manualChipSlugNotifier.value != normalized) {
+      manualChipSlugNotifier.value = normalized;
+      notifyListeners();
+    }
+  }
 
   /// Normalizes any chip model string (`ESP32-S3 (QFN56)`, `ESP32-D0WD-V3`, `esp32c3`, etc.)
   /// into `(slug, displayLabel)`.
@@ -454,8 +502,13 @@ class BoardDetectorService extends ChangeNotifier {
   }
 
   @visibleForTesting
-  void injectDetectedBoardForTest(DetectedEspBoard? board, {bool probing = false}) {
+  void injectDetectedBoardForTest(
+    DetectedEspBoard? board, {
+    bool probing = false,
+    String? probeError,
+  }) {
     isProbingNotifier.value = probing;
+    probeErrorNotifier.value = probeError;
     detectedBoardNotifier.value = board;
     if (board != null) {
       _hotPlugEventSeq++;
@@ -469,6 +522,7 @@ class BoardDetectorService extends ChangeNotifier {
     _lastPortKey = null;
     isProbingNotifier.value = false;
     probeErrorNotifier.value = null;
+    manualChipSlugNotifier.value = null;
     detectedBoardNotifier.value = null;
     wifiBoardNotifier.value = null;
     _hotPlugEventSeq = 0;

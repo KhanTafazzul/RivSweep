@@ -7,40 +7,121 @@
 #define FIRMWARE_VERSION      "1.0.0"
 
 // ====================================================================
-// PHYSICAL BOAT PIN DEFINITIONS
+// PHYSICAL BOAT PIN DEFINITIONS (CHIP-SAFE ACROSS ALL 5 ESP32 FAMILIES)
 // ====================================================================
-
-// Left Motor BTS7960 Motor Driver
-#define PIN_LEFT_RPWM         32
-#define PIN_LEFT_LPWM         33
-
-// Right Motor BTS7960 Motor Driver
-#define PIN_RIGHT_RPWM        25
-#define PIN_RIGHT_LPWM        26
-
-// Front Conveyor Belt Motor Driver
-#define PIN_CONVEYOR_FWD      27
-#define PIN_CONVEYOR_REV      14
-
-// GPS NEO-6M (HardwareSerial 1)
-#define PIN_GPS_RX            16
-#define PIN_GPS_TX            17
-#define GPS_BAUDRATE          9600
-
-// IMU MPU-6050 (I2C)
-#define PIN_I2C_SDA           21
-#define PIN_I2C_SCL           22
-#define MPU6050_I2C_ADDR      0x68
-
-// Analog Environmental & Health Sensors
-#define PIN_TURBIDITY         34
-#define PIN_BATTERY_DIVIDER   35
-#define PIN_LDR               36
-#define PIN_NTC_THERMISTOR    39
-
-// Auto-Headlights (White LEDs) & Rear Brake Lights (Red LEDs)
-#define PIN_HEADLIGHTS        4
-#define PIN_BRAKELIGHTS       2
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  // Left & Right Motor BTS7960 Drivers (avoiding Flash/PSRAM 26-37 & USB 19-20)
+  #define PIN_LEFT_RPWM         10
+  #define PIN_LEFT_LPWM         11
+  #define PIN_RIGHT_RPWM        12
+  #define PIN_RIGHT_LPWM        13
+  // Front Conveyor Belt Motor Driver
+  #define PIN_CONVEYOR_FWD      14
+  #define PIN_CONVEYOR_REV      21
+  // GPS NEO-6M (HardwareSerial 1)
+  #define PIN_GPS_RX            18
+  #define PIN_GPS_TX            17
+  #define GPS_BAUDRATE          9600
+  // IMU MPU-6050 (I2C)
+  #define PIN_I2C_SDA           8
+  #define PIN_I2C_SCL           9
+  #define MPU6050_I2C_ADDR      0x68
+  // Analog Environmental & Health Sensors (ADC1 channels GPIO4-7)
+  #define PIN_TURBIDITY         4
+  #define PIN_BATTERY_DIVIDER   5
+  #define PIN_LDR               6
+  #define PIN_NTC_THERMISTOR    7
+  // Auto-Headlights & Rear Brake Lights
+  #define PIN_HEADLIGHTS        15
+  #define PIN_BRAKELIGHTS       16
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+  // ESP32-C3 safe GPIOs (avoiding Flash 12-17 & USB JTAG 18-19)
+  #define PIN_LEFT_RPWM         2
+  #define PIN_LEFT_LPWM         5
+  #define PIN_RIGHT_RPWM        10
+  #define PIN_RIGHT_LPWM        20
+  #define PIN_CONVEYOR_FWD      21
+  #define PIN_CONVEYOR_REV      8
+  #define PIN_GPS_RX            9
+  #define PIN_GPS_TX            -1
+  #define GPS_BAUDRATE          9600
+  #define PIN_I2C_SDA           6
+  #define PIN_I2C_SCL           7
+  #define MPU6050_I2C_ADDR      0x68
+  #define PIN_TURBIDITY         0
+  #define PIN_BATTERY_DIVIDER   1
+  #define PIN_LDR               3
+  #define PIN_NTC_THERMISTOR    4
+  #define PIN_HEADLIGHTS        8
+  #define PIN_BRAKELIGHTS       9
+#elif defined(CONFIG_IDF_TARGET_ESP32S2)
+  // ESP32-S2 safe GPIOs (avoiding USB OTG 19-20 & Flash 26-32)
+  #define PIN_LEFT_RPWM         5
+  #define PIN_LEFT_LPWM         6
+  #define PIN_RIGHT_RPWM        7
+  #define PIN_RIGHT_LPWM        8
+  #define PIN_CONVEYOR_FWD      9
+  #define PIN_CONVEYOR_REV      10
+  #define PIN_GPS_RX            18
+  #define PIN_GPS_TX            17
+  #define GPS_BAUDRATE          9600
+  #define PIN_I2C_SDA           33
+  #define PIN_I2C_SCL           34
+  #define MPU6050_I2C_ADDR      0x68
+  #define PIN_TURBIDITY         1
+  #define PIN_BATTERY_DIVIDER   2
+  #define PIN_LDR               3
+  #define PIN_NTC_THERMISTOR    4
+  #define PIN_HEADLIGHTS        15
+  #define PIN_BRAKELIGHTS       16
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+  // ESP32-C6 safe GPIOs (avoiding USB JTAG 12-13 & Flash 24-30)
+  #define PIN_LEFT_RPWM         4
+  #define PIN_LEFT_LPWM         5
+  #define PIN_RIGHT_RPWM        6
+  #define PIN_RIGHT_LPWM        7
+  #define PIN_CONVEYOR_FWD      10
+  #define PIN_CONVEYOR_REV      11
+  #define PIN_GPS_RX            16
+  #define PIN_GPS_TX            17
+  #define GPS_BAUDRATE          9600
+  #define PIN_I2C_SDA           18
+  #define PIN_I2C_SCL           19
+  #define MPU6050_I2C_ADDR      0x68
+  #define PIN_TURBIDITY         0
+  #define PIN_BATTERY_DIVIDER   1
+  #define PIN_LDR               2
+  #define PIN_NTC_THERMISTOR    3
+  #define PIN_HEADLIGHTS        20
+  #define PIN_BRAKELIGHTS       21
+#else
+  // Classic ESP32 (ESP-WROOM-32)
+  // Left Motor BTS7960 Motor Driver
+  #define PIN_LEFT_RPWM         32
+  #define PIN_LEFT_LPWM         33
+  // Right Motor BTS7960 Motor Driver
+  #define PIN_RIGHT_RPWM        25
+  #define PIN_RIGHT_LPWM        26
+  // Front Conveyor Belt Motor Driver
+  #define PIN_CONVEYOR_FWD      27
+  #define PIN_CONVEYOR_REV      14
+  // GPS NEO-6M (HardwareSerial 1)
+  #define PIN_GPS_RX            16
+  #define PIN_GPS_TX            17
+  #define GPS_BAUDRATE          9600
+  // IMU MPU-6050 (I2C)
+  #define PIN_I2C_SDA           21
+  #define PIN_I2C_SCL           22
+  #define MPU6050_I2C_ADDR      0x68
+  // Analog Environmental & Health Sensors
+  #define PIN_TURBIDITY         34
+  #define PIN_BATTERY_DIVIDER   35
+  #define PIN_LDR               36
+  #define PIN_NTC_THERMISTOR    39
+  // Auto-Headlights (White LEDs) & Rear Brake Lights (Red LEDs)
+  #define PIN_HEADLIGHTS        4
+  #define PIN_BRAKELIGHTS       2
+#endif
 
 // ====================================================================
 // PWM TIMERS & MOTOR SPECS (ESP32 LEDC)

@@ -171,8 +171,15 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
     final activeFw = boat.telemetry.fwVer.trim();
-    final latestRelease = _releases.isNotEmpty ? _releases.first : null;
-    final isAppUpdateAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(latestRelease);
+    final latestRelease = AppSelfUpdateService.instance.findLatestValidAppRelease(
+          _releases,
+          requirePlatformInstaller: true,
+        ) ??
+        (_releases.isNotEmpty ? _releases.first : null);
+    final isAppUpdateAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(
+      latestRelease,
+      requirePlatformInstaller: true,
+    );
 
     return LiquidGlassLens(
       variant: LiquidGlassVariant.recessedWell,
@@ -242,7 +249,7 @@ class _FirmwareAndAppUpdateSectionState extends State<FirmwareAndAppUpdateSectio
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'v${AppSelfUpdateService.kAppInstalledVersion}',
+                              'v${AppSelfUpdateService.instance.installedVersion}',
                               style: const TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 10.5, fontFeatures: [FontFeature.tabularFigures()]),
                               overflow: TextOverflow.ellipsis,
                             ),

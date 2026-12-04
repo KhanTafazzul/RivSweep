@@ -10,6 +10,7 @@ import '../services/github_release_service.dart';
 import '../services/usb_flash_service.dart';
 import '../services/wifi_ota_service.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/chip_variant_selector.dart';
 import '../widgets/liquid_glass.dart';
 
 /// Clean 3-Card Liquid Glass ESP32 Firmware Center:
@@ -82,7 +83,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     try {
       final list = await GithubReleaseService.instance.fetchReleases(forceRefresh: forceRefresh);
       final target = mounted ? context.read<BoatProvider>().hardwareTarget : Esp32HardwareTarget.standard;
-      final variantSlug = BoardDetectorService.instance.activeBoard?.chipVariantSlug ?? 'esp32';
+      final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
       final cacheStatus = <String, bool>{};
       for (final rel in list) {
         final factoryAsset =
@@ -140,7 +141,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     });
 
     try {
-      final variantSlug = BoardDetectorService.instance.activeBoard?.chipVariantSlug ?? 'esp32';
+      final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
       final factoryAsset =
           release.factoryAssetForVariant(variantSlug, hardwareTarget: target) ??
           (variantSlug == 'esp32' ? release.factoryAssetFor(target) : null);
@@ -153,7 +154,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
             _isDownloadingOffline = false;
             _actionProgress = 0.0;
             _errorBanner =
-                'No firmware build found for ${BoardDetectorService.instance.activeBoard?.displayModelLabel ?? variantSlug.toUpperCase()} in this release. Select a release that includes $variantSlug.';
+                'No firmware build found for ${BoardDetectorService.instance.effectiveChipLabel} in this release. Select a release that includes $variantSlug.';
           });
         }
         return;
@@ -187,7 +188,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
         );
       }
       if (mounted) {
-        final variantSlug = BoardDetectorService.instance.activeBoard?.chipVariantSlug ?? 'esp32';
+        final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
         setState(() {
           _isDownloadingOffline = false;
           _actionProgress = 1.0;
@@ -243,73 +244,83 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       _statusText = 'Preparing USB flash on ${usbPort.port}...';
     });
 
-    final detectedBoard = BoardDetectorService.instance.usbBoard;
-    final variantSlug = detectedBoard?.chipVariantSlug ?? 'esp32';
-    final variantLabel = detectedBoard?.displayModelLabel ?? 'ESP32';
+    final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
+    final variantLabel = BoardDetectorService.instance.effectiveChipLabel;
 
-    final result = await UsbFlashService.instance.flashFirmwareViaUsb(
-      port: usbPort.port,
-      release: release,
-      hardwareTarget: boat.hardwareTarget,
-      detectedVariantSlug: variantSlug,
-      detectedVariantLabel: variantLabel,
-      onProgress: (prog, line) {
-        if (!mounted) return;
+    try {
+      final result = await UsbFlashService.instance.flashFirmwareViaUsb(
+        port: usbPort.port,
+        release: release,
+        hardwareTarget: boat.hardwareTarget,
+        detectedVariantSlug: variantSlug,
+        detectedVariantLabel: variantLabel,
+        onProgress: (prog, line) {
+          if (!mounted) return;
+          setState(() {
+            if (prog >= 0) _actionProgress = prog;
+            _statusText = line;
+            _terminalLogs.add(line);
+          });
+        },
+      );
+
+      if (!mounted) return;
+
+      if (!result.success) {
         setState(() {
-          if (prog >= 0) _actionProgress = prog;
-          _statusText = line;
-          _terminalLogs.add(line);
+          _actionProgress = 0.0;
+          _errorBanner = result.errorBanner ?? 'USB flash failed on ${usbPort.port}.';
+          _isLogExpanded = true; // Auto-expand console on any failure
         });
-      },
-    );
+        return;
+      }
 
-    if (!mounted) return;
-
-    if (!result.success) {
       setState(() {
-        _isFlashing = false;
-        _actionProgress = 0.0;
-        _errorBanner = result.errorBanner ?? 'USB flash failed on ${usbPort.port}.';
-        _isLogExpanded = true; // Auto-expand console on any failure
+        _actionProgress = 0.98;
+        _statusText = 'Firmware Installed! Connecting ESP32 to Computer...';
+        _terminalLogs.add('Firmware Installed! Connecting ESP32 to Computer...');
       });
-      return;
+
+      final boatName = _boatNameCtrl.text.trim().isNotEmpty ? _boatNameCtrl.text.trim() : boat.boatName;
+      final linked = await boat.completeUsbPostFlashConnection(
+        port: usbPort.port,
+        boatName: boatName,
+      );
+
+      if (!mounted) return;
+      final postSlug = BoardDetectorService.instance.effectiveChipSlug;
+      setState(() {
+        _actionProgress = 1.0;
+        _usbSuccessReadyNext = true;
+        _cachedAssetsMap[_cacheKey(release, boat.hardwareTarget, postSlug)] = true;
+        _statusText = linked
+            ? 'Connected to $boatName! Ready to drive.'
+            : 'Firmware installed on $boatName.';
+      });
+
+      // Automatically return to Home Map Screen with confirmation toast
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      LiquidGlassToast.show(
+        context,
+        'Connected to $boatName! Ready to drive.',
+        icon: Icons.verified_rounded,
+        accentColor: LiquidGlassTheme.accentRiverOlive,
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _actionProgress = 0.0;
+          _errorBanner = 'USB flash failed on ${usbPort.port}: $e';
+          _isLogExpanded = true;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFlashing = false);
+      }
     }
-
-    setState(() {
-      _actionProgress = 0.98;
-      _statusText = 'Firmware Installed! Connecting ESP32 to Computer...';
-      _terminalLogs.add('Firmware Installed! Connecting ESP32 to Computer...');
-    });
-
-    final boatName = _boatNameCtrl.text.trim().isNotEmpty ? _boatNameCtrl.text.trim() : boat.boatName;
-    final linked = await boat.completeUsbPostFlashConnection(
-      port: usbPort.port,
-      boatName: boatName,
-    );
-
-    if (!mounted) return;
-    final postBoard = BoardDetectorService.instance.usbBoard;
-    final postSlug = postBoard?.chipVariantSlug ?? variantSlug;
-    setState(() {
-      _isFlashing = false;
-      _actionProgress = 1.0;
-      _usbSuccessReadyNext = true;
-      _cachedAssetsMap[_cacheKey(release, boat.hardwareTarget, postSlug)] = true;
-      _statusText = linked
-          ? 'Connected to $boatName! Ready to drive.'
-          : 'Firmware installed on $boatName.';
-    });
-
-    // Automatically return to Home Map Screen with confirmation toast
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
-    LiquidGlassToast.show(
-      context,
-      'Connected to $boatName! Ready to drive.',
-      icon: Icons.verified_rounded,
-      accentColor: LiquidGlassTheme.accentRiverOlive,
-    );
   }
 
   Future<void> _runWirelessOta(BoatProvider boat, GithubRelease release) async {
@@ -370,16 +381,21 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
         return ValueListenableBuilder<DetectedEspBoard?>(
           valueListenable: BoardDetectorService.instance.detectedBoardNotifier,
           builder: (context, usbDetectedBoard, __) {
-            return ValueListenableBuilder<bool>(
-              valueListenable: BoardDetectorService.instance.isProbingNotifier,
-              builder: (context, isProbingBoard, ___) {
+            return ValueListenableBuilder<String?>(
+              valueListenable: BoardDetectorService.instance.manualChipSlugNotifier,
+              builder: (context, manualChipOverride, ___) {
                 final ports = UsbFlashService.instance.detectedPorts;
                 final isUsbMode = activeUsbPort != null && !kIsWeb && Platform.isWindows;
                 final effectiveBoard = isUsbMode
                     ? usbDetectedBoard
                     : BoardDetectorService.instance.wifiBoard;
-                final variantSlug = effectiveBoard?.chipVariantSlug ?? 'esp32';
+                final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
+                final isProbingBoard = BoardDetectorService.instance.isProbing;
                 final selectedRelease = _selectedRelease ?? (_releases.isNotEmpty ? _releases.first : null);
+                final appUpdateRelease = AppSelfUpdateService.instance.findLatestValidAppRelease(
+                  _releases,
+                  requirePlatformInstaller: true,
+                );
                 final isCached = selectedRelease != null &&
                     (_cachedAssetsMap[_cacheKey(selectedRelease, boat.hardwareTarget, variantSlug)] == true);
 
@@ -467,7 +483,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
                                           effectiveBoard,
                                         ),
                                         const SizedBox(height: 12),
-                                        _buildAppUpdateCard(selectedRelease),
+                                        _buildAppUpdateCard(appUpdateRelease ?? selectedRelease),
                                       ],
                                     ),
                                   ),
@@ -569,6 +585,13 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
             label: 'Boat Name (Saved onto ESP32)',
             onChanged: (v) => boat.setBoatName(v),
             trailing: const Icon(Icons.directions_boat_outlined, size: 16, color: LiquidGlassTheme.accentCyanNav),
+          ),
+          const SizedBox(height: 10),
+
+          // Auto-Detected Chip Variant + Manual Fallback Override Selector
+          ChipVariantSelector(
+            isDisabled: _isFlashing || _isDownloadingOffline,
+            onChanged: (_) => _loadReleases(forceRefresh: false),
           ),
           const SizedBox(height: 10),
 
@@ -853,8 +876,8 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     final String primaryLabel;
     final IconData primaryIcon;
     final Color primaryColor;
-    final String variantModel = detectedBoard?.displayModelLabel ?? 'ESP32';
-    final String relTag = release?.tagName ?? 'v1.2.0';
+    final String variantModel = BoardDetectorService.instance.effectiveChipLabel;
+    final String relTag = release?.tagName ?? 'v1.3.1';
 
     if (isUsbMode && activePort != null) {
       primaryLabel = _isFlashing
@@ -1051,8 +1074,12 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
   }
 
   Widget _buildAppUpdateCard(GithubRelease? latestRelease) {
-    final bool isAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(latestRelease);
+    final bool isAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(
+      latestRelease,
+      requirePlatformInstaller: true,
+    );
     final bool isAndroid = !kIsWeb && Platform.isAndroid;
+    final String installedVer = AppSelfUpdateService.instance.installedVersion;
 
     return LiquidGlassLens(
       variant: LiquidGlassVariant.recessedWell,
@@ -1074,7 +1101,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
                 ),
               ),
               Text(
-                'Installed v${AppSelfUpdateService.kAppInstalledVersion}',
+                'Installed v$installedVer',
                 style: const TextStyle(
                   color: LiquidGlassTheme.textSecondary,
                   fontSize: 10.5,

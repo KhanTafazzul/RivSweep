@@ -33,5 +33,6 @@ brag-output-*/
 RivSweep-GCS-*
 *.zip
 release/
+esp32_firmware/release_assets/
 
 

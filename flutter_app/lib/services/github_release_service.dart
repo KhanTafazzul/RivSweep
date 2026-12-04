@@ -34,27 +34,19 @@ extension Esp32HardwareTargetExt on Esp32HardwareTarget {
     }
   }
 
-  String get factoryFileName {
-    switch (this) {
-      case Esp32HardwareTarget.standard:
-        return 'rivsweep-esp32-factory.bin';
-      case Esp32HardwareTarget.display4Inch:
-        return 'rivsweep-esp32-4inch-factory.bin';
-      case Esp32HardwareTarget.display7Inch:
-        return 'rivsweep-esp32-7inch-factory.bin';
-    }
-  }
+  String factoryFileNameFor(String variantSlug) => GithubRelease.variantFactoryFileName(
+        variantSlug,
+        hardwareTarget: this,
+      );
 
-  String get otaFileName {
-    switch (this) {
-      case Esp32HardwareTarget.standard:
-        return 'rivsweep-esp32-ota.bin';
-      case Esp32HardwareTarget.display4Inch:
-        return 'rivsweep-esp32-4inch-ota.bin';
-      case Esp32HardwareTarget.display7Inch:
-        return 'rivsweep-esp32-7inch-ota.bin';
-    }
-  }
+  String otaFileNameFor(String variantSlug) => GithubRelease.variantOtaFileName(
+        variantSlug,
+        hardwareTarget: this,
+      );
+
+  String get factoryFileName => factoryFileNameFor('esp32');
+
+  String get otaFileName => otaFileNameFor('esp32');
 }
 
 class GithubReleaseAsset {
@@ -103,27 +95,76 @@ class GithubRelease {
   });
 
   String get cleanVersion {
-    if (tagName.startsWith('v') || tagName.startsWith('V')) {
-      return tagName.substring(1).trim();
+    final trimmed = tagName.trim();
+    final lower = trimmed.toLowerCase();
+    String stripped = trimmed;
+    if (lower.startsWith('fw-v')) {
+      stripped = trimmed.substring(4);
+    } else if (lower.startsWith('fw-')) {
+      stripped = trimmed.substring(3);
+    } else if (lower.startsWith('v')) {
+      stripped = trimmed.substring(1);
     }
-    return tagName.trim();
+    return stripped.split('+').first.trim();
   }
 
-  GithubReleaseAsset? get otaAsset {
-    try {
-      return assets.firstWhere((a) => a.name == 'rivsweep-esp32-ota.bin');
-    } catch (_) {
-      return null;
-    }
+  /// Firmware-only releases use `fw-v*` (or `fw-*`) tags and never trigger GCS app updates.
+  bool get isFirmwareOnlyRelease {
+    final lower = tagName.trim().toLowerCase();
+    return lower.startsWith('fw-v') || lower.startsWith('fw-');
   }
 
-  GithubReleaseAsset? get factoryAsset {
-    try {
-      return assets.firstWhere((a) => a.name == 'rivsweep-esp32-factory.bin');
-    } catch (_) {
-      return null;
+  /// Returns true when this release carries a valid >1MB desktop/mobile installer
+  /// for the active OS (`RivSweep-GCS-*.exe`/`.zip` on Windows, `.apk` on Android).
+  bool hasValidPlatformInstaller({
+    required bool isWindows,
+    required bool isAndroid,
+    int minBytes = 1000000,
+  }) {
+    if (isFirmwareOnlyRelease) return false;
+    if (isWindows) {
+      return assets.any((a) {
+        final lower = a.name.toLowerCase();
+        return (lower.endsWith('.exe') || lower.endsWith('.zip')) && a.size > minBytes;
+      });
     }
+    if (isAndroid) {
+      return assets.any(
+        (a) => a.name.toLowerCase().endsWith('.apk') && a.size > minBytes,
+      );
+    }
+    return false;
   }
+
+  static String variantFactoryFileName(
+    String variantSlug, {
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) {
+    final slug = normalizeVariantSlug(variantSlug);
+    final suffix = switch (hardwareTarget) {
+      Esp32HardwareTarget.display4Inch => '-4inch',
+      Esp32HardwareTarget.display7Inch => '-7inch',
+      Esp32HardwareTarget.standard => '',
+    };
+    return 'rivsweep-$slug$suffix-factory.bin';
+  }
+
+  static String variantOtaFileName(
+    String variantSlug, {
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) {
+    final slug = normalizeVariantSlug(variantSlug);
+    final suffix = switch (hardwareTarget) {
+      Esp32HardwareTarget.display4Inch => '-4inch',
+      Esp32HardwareTarget.display7Inch => '-7inch',
+      Esp32HardwareTarget.standard => '',
+    };
+    return 'rivsweep-$slug$suffix-ota.bin';
+  }
+
+  GithubReleaseAsset? get otaAsset => otaAssetForVariant('esp32');
+
+  GithubReleaseAsset? get factoryAsset => factoryAssetForVariant('esp32');
 
   static String normalizeVariantSlug(String? slug) {
     final lower = (slug ?? 'esp32').trim().toLowerCase();
@@ -338,16 +379,20 @@ class GithubReleaseService {
           publishedAt: DateTime.now(),
           isLatest: true,
           assets: [
-            const GithubReleaseAsset(
-              name: 'rivsweep-esp32-factory.bin',
-              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/rivsweep-esp32-factory.bin',
-              size: 1085952,
-            ),
-            const GithubReleaseAsset(
-              name: 'rivsweep-esp32-ota.bin',
-              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/rivsweep-esp32-ota.bin',
-              size: 1020416,
-            ),
+            for (final chip in const ['esp32', 'esp32s3', 'esp32c3', 'esp32s2', 'esp32c6']) ...[
+              GithubReleaseAsset(
+                name: GithubRelease.variantFactoryFileName(chip),
+                browserDownloadUrl:
+                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/${GithubRelease.variantFactoryFileName(chip)}',
+                size: 1085952,
+              ),
+              GithubReleaseAsset(
+                name: GithubRelease.variantOtaFileName(chip),
+                browserDownloadUrl:
+                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/${GithubRelease.variantOtaFileName(chip)}',
+                size: 1020416,
+              ),
+            ],
             const GithubReleaseAsset(
               name: 'RivSweep-GCS-Windows.exe',
               browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/RivSweep-GCS-Windows.exe',
@@ -375,6 +420,36 @@ class GithubReleaseService {
   Future<File> getCachedAssetFile(String tagName, String assetName) async {
     final dir = await _getFirmwareCacheDir(tagName);
     return File(p.join(dir.path, assetName));
+  }
+
+  /// Returns all release tags currently cached on local disk under `firmware_cache/`
+  /// containing a valid factory image for [variantSlug].
+  Future<Set<String>> listCachedTagsForVariant(
+    String variantSlug, {
+    Esp32HardwareTarget hardwareTarget = Esp32HardwareTarget.standard,
+  }) async {
+    final cachedTags = <String>{};
+    try {
+      final rootDir = Directory(p.join((await getApplicationSupportDirectory()).path, 'firmware_cache'));
+      if (!rootDir.existsSync()) return cachedTags;
+      final slug = GithubRelease.normalizeVariantSlug(variantSlug);
+      final suffixes = switch (hardwareTarget) {
+        Esp32HardwareTarget.display4Inch => ['-4inch', ''],
+        Esp32HardwareTarget.display7Inch => ['-7inch', ''],
+        Esp32HardwareTarget.standard => [''],
+      };
+      for (final tagDir in rootDir.listSync().whereType<Directory>()) {
+        final tagName = p.basename(tagDir.path);
+        for (final suffix in suffixes) {
+          final candidate = File(p.join(tagDir.path, 'rivsweep-$slug$suffix-factory.bin'));
+          if (candidate.existsSync() && candidate.lengthSync() > 100000) {
+            cachedTags.add(tagName);
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+    return cachedTags;
   }
 
   /// Finds any cached factory binary matching [variantSlug] under [tagName] or any offline tag.

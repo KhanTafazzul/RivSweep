@@ -8,6 +8,7 @@ import '../providers/mission_provider.dart';
 import 'desktop_layout.dart';
 import 'mobile_layout.dart';
 import 'tablet_layout.dart';
+import '../services/app_self_update_service.dart';
 import '../widgets/first_run_setup_dialog.dart';
 import '../widgets/app_update_dialog.dart';
 
@@ -31,7 +32,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       _focusNode.requestFocus();
       FirstRunSetupDialog.checkAndShow(context);
-      _updateCheckTimer = Timer(const Duration(milliseconds: 700), () {
+      _updateCheckTimer = Timer(const Duration(milliseconds: 700), () async {
+        await AppSelfUpdateService.instance.clearStaleUpdateStateOnLaunch();
         if (mounted) {
           AppUpdateDialog.checkAndShow(context);
         }

@@ -214,18 +214,19 @@ Detected flash size: 4MB
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 380));
 
-        expect(find.text('ESP32 BOARD DETECTED'), findsOneWidget);
+        expect(find.text('ESP32 CONNECTED ON COM5'), findsOneWidget);
         expect(find.text('ESP32-S3 • 8MB • COM5'), findsOneWidget);
-        expect(find.text('NEW FIRMWARE'), findsOneWidget);
+        expect(find.text('ESP32-S3 (Auto-Detected)'), findsOneWidget);
         expect(find.text('UPDATE FIRMWARE'), findsOneWidget);
-        expect(find.text('RE-UPLOAD FIRMWARE'), findsOneWidget);
+        expect(find.text('REINSTALL'), findsOneWidget);
+        expect(find.text('USE OLDER CODE (ROLLBACK)'), findsOneWidget);
 
-        // Positioned on left-hand edge (x <= 24)
-        final popupTopLeft = tester.getTopLeft(find.text('ESP32 BOARD DETECTED'));
+        // Positioned on left-hand edge (x <= 80)
+        final popupTopLeft = tester.getTopLeft(find.text('ESP32 CONNECTED ON COM5'));
         expect(popupTopLeft.dx, lessThan(80));
 
-        // Tapping NEW FIRMWARE invokes variant-exact slug and auto-dismisses after confirmation
-        await tester.tap(find.text('NEW FIRMWARE'));
+        // Tapping REINSTALL invokes variant-exact slug and auto-dismisses after confirmation
+        await tester.tap(find.text('REINSTALL'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         await tester.pump();
@@ -237,6 +238,105 @@ Detected flash size: 4MB
         expect(find.text('CONNECTED TO RIVSWEEP-01'), findsNothing);
       });
     }
+
+    testWidgets('manual chip override + rollback + retry on flash failure unlock UI without restart', (tester) async {
+      tester.view.physicalSize = const Size(1280, 840);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      int attemptCount = 0;
+      final List<String> slugsCalled = [];
+      final List<String> tagsCalled = [];
+
+      await tester.pumpWidget(
+        wrapWithOverlay(
+          const HomeScreen(),
+          size: const Size(1280, 840),
+          flashRunner: ({
+            required port,
+            required release,
+            required variantSlug,
+            required variantLabel,
+            required preferOfflineCacheOnly,
+          }) async {
+            attemptCount++;
+            slugsCalled.add(variantSlug);
+            tagsCalled.add(release.tagName);
+            if (attemptCount == 1) {
+              return const UsbFlashResult(
+                success: false,
+                errorBanner: 'Hold the BOOT button on the ESP32 and click Retry Flash.',
+                logs: ['Connecting........_____.....', 'Timed out waiting for packet header'],
+              );
+            }
+            return const UsbFlashResult(success: true, logs: ['Hash of data verified.']);
+          },
+        ),
+      );
+      await tester.pump();
+
+      const port = UsbComPort(
+        port: 'COM5',
+        friendlyName: 'USB-SERIAL CH340 (COM5)',
+        pnpDeviceId: r'USB\VID_1A86&PID_7523\456',
+      );
+      UsbFlashService.instance.activePortNotifier.value = port;
+      BoardDetectorService.instance.injectDetectedBoardForTest(
+        const DetectedEspBoard(
+          comPort: 'COM5',
+          friendlyName: 'USB-SERIAL CH340 (COM5)',
+          chipFamilyRaw: 'ESP32',
+          chipVariantSlug: 'esp32',
+          displayModelLabel: 'ESP32',
+          isProbedFromEsptool: false,
+        ),
+        probeError: 'Could not read flash-id on COM5.',
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 380));
+
+      expect(find.text('Auto-Detect Failed — Select Chip'), findsOneWidget);
+
+      // Select ESP32-C3 manually from inline glass dropdown
+      await tester.tap(find.text('Auto-Detect Failed — Select Chip'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(find.text('ESP32-C3'), findsOneWidget);
+      await tester.tap(find.text('ESP32-C3'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(BoardDetectorService.instance.effectiveChipSlug, 'esp32c3');
+
+      // Expand rollback list and select an older version (or trigger flash & hit failure first)
+      await tester.tap(find.text('UPDATE FIRMWARE'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Attempt 1 failed -> inline error banner + RETRY FLASH + BACK visible, UI unlocked!
+      expect(attemptCount, 1);
+      expect(slugsCalled, ['esp32c3']);
+      expect(find.text('RETRY FLASH'), findsOneWidget);
+      expect(find.text('BACK'), findsOneWidget);
+      expect(
+        find.text('Hold the BOOT button on the ESP32 and click Retry Flash.'),
+        findsOneWidget,
+      );
+
+      // Retry directly in-place without restarting the app
+      await tester.tap(find.text('RETRY FLASH'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+
+      expect(attemptCount, 2);
+      expect(slugsCalled, ['esp32c3', 'esp32c3']);
+      expect(find.text('CONNECTED TO RIVSWEEP-01'), findsOneWidget);
+
+      // Let auto-dismiss finish so no pending timers remain
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.pump(const Duration(milliseconds: 400));
+    });
 
     testWidgets('EspFirmwareCenterPage Card 1 & Card 3 sync with BoardDetectorService variant', (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
@@ -275,6 +375,7 @@ Detected flash size: 4MB
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('ESP32-S3 (Rev v0.2 • 8MB Flash) • COM5 • USB WIRE MODE'), findsOneWidget);
+      expect(find.text('ESP32-S3 (Auto-Detected)'), findsOneWidget);
       expect(find.textContaining('(ESP32-S3) & AUTO-CONNECT'), findsOneWidget);
       expect(find.text('CHECK FOR APP UPDATES'), findsOneWidget);
     });

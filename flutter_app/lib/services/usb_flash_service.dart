@@ -71,6 +71,7 @@ class UsbFlashService {
   Timer? _watcherTimer;
   bool _isScanning = false;
   bool _isFlashingNow = false;
+  Process? _activeEsptoolProcess;
 
   List<UsbComPort> get detectedPorts => detectedPortsNotifier.value;
   UsbComPort? get activePort => activePortNotifier.value;
@@ -250,6 +251,8 @@ class UsbFlashService {
     for (final pioEnv in pioEnvs) {
       for (final fileName in fileNames) {
         final candidates = <String>[
+          p.join(Directory.current.path, 'esp32_firmware', 'release_assets', fileName),
+          p.join(Directory.current.path, '..', 'esp32_firmware', 'release_assets', fileName),
           p.join(Directory.current.path, 'esp32_firmware', '.pio', 'build', pioEnv, fileName),
           p.join(Directory.current.path, '..', 'esp32_firmware', '.pio', 'build', pioEnv, fileName),
         ];
@@ -316,20 +319,22 @@ class UsbFlashService {
     }
 
     try {
-      // Ensure we know the exact chip slug before touching flash
+      final manualOverride = BoardDetectorService.instance.manualChipSlug;
       var detectedBoard = BoardDetectorService.instance.usbBoard;
-      if ((detectedVariantSlug == null || detectedVariantSlug.isEmpty) &&
+      if (manualOverride == null &&
+          (detectedVariantSlug == null || detectedVariantSlug.isEmpty) &&
           (detectedBoard == null || detectedBoard.comPort != port || !detectedBoard.isProbedFromEsptool)) {
         log(0.02, 'Probing exact ESP32 chip variant on $port...');
         detectedBoard = await BoardDetectorService.instance.probeBoardVariant(port);
       }
 
       final String variantSlug = GithubRelease.normalizeVariantSlug(
-        detectedVariantSlug ?? detectedBoard?.chipVariantSlug ?? 'esp32',
+        detectedVariantSlug ?? manualOverride ?? detectedBoard?.chipVariantSlug ?? 'esp32',
       );
       final String variantLabel = detectedVariantLabel ??
-          detectedBoard?.displayModelLabel ??
-          variantSlug.toUpperCase();
+          (manualOverride != null
+              ? BoardDetectorService.normalizeChipVariant(manualOverride).$2
+              : (detectedBoard?.displayModelLabel ?? variantSlug.toUpperCase()));
 
       // Pre-Flight Check 0: Verify release contains an exact build for this chip variant
       final missingErr = await validateVariantBinaryAvailability(
@@ -424,12 +429,12 @@ class UsbFlashService {
         return UsbFlashResult(success: false, errorBanner: err, logs: logs);
       }
 
-      // Pre-Flight Check 3: Close active COM handle cleanly + 300ms settle
+      // Pre-Flight Check 3: Close active COM handle cleanly + 250ms settle
       log(0.21, 'Releasing any open serial session on $port...');
       await BoatSerialService.instance.close();
-      await Future.delayed(const Duration(milliseconds: 300));
+      await Future.delayed(const Duration(milliseconds: 250));
 
-      // Flash at 921600 baud first, auto-fallback to 115200 if sync fails
+      // Flash at 921600 baud first, auto-fallback to 115200 ONLY on serial sync/timeout errors
       log(0.23, '2/3 Flashing $variantLabel via USB $port (921600 baud)...');
       var runRes = await _runEsptoolProcess(
         esptoolPath: esptoolPath,
@@ -440,9 +445,9 @@ class UsbFlashService {
         onLine: (prog, line) => log(prog, line),
       );
 
-      if (!runRes.$1) {
-        log(0.24, '921600 baud failed — automatically retrying at 115200 baud...');
-        await Future.delayed(const Duration(milliseconds: 300));
+      if (!runRes.$1 && _isSerialSyncOrTimeoutError(runRes.$2, logs)) {
+        log(0.24, '921600 baud sync failed — retrying cleanly at 115200 baud...');
+        await Future.delayed(const Duration(milliseconds: 250));
         runRes = await _runEsptoolProcess(
           esptoolPath: esptoolPath,
           chipSlug: variantSlug,
@@ -461,7 +466,15 @@ class UsbFlashService {
       final friendlyErr = _humanizeEsptoolError(port, runRes.$2, logs);
       log(0.0, 'FAILED: $friendlyErr');
       return UsbFlashResult(success: false, errorBanner: friendlyErr, logs: logs);
+    } catch (e) {
+      final err = 'USB flash interrupted on $port: $e';
+      log(0.0, 'FAILED: $err');
+      return UsbFlashResult(success: false, errorBanner: err, logs: logs);
     } finally {
+      try {
+        _activeEsptoolProcess?.kill();
+      } catch (_) {}
+      _activeEsptoolProcess = null;
       _isFlashingNow = false;
     }
   }
@@ -512,6 +525,7 @@ class UsbFlashService {
         ],
         runInShell: false,
       );
+      _activeEsptoolProcess = process;
 
       final progressRegex = RegExp(r'\(([0-9]+)\s*%\)');
       bool sawSuccessMarker = false;
@@ -546,32 +560,70 @@ class UsbFlashService {
           .listen(handleLine)
           .asFuture<void>();
 
-      final exitCode = await process.exitCode;
-      await Future.wait([outDone, errDone]);
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 120),
+        onTimeout: () {
+          try {
+            process.kill();
+          } catch (_) {}
+          onLine(-1, 'esptool timed out after 120s and was terminated.');
+          return -2;
+        },
+      );
+      await Future.wait([outDone, errDone]).timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => [],
+      );
       return (exitCode == 0 || sawSuccessMarker, exitCode);
     } catch (e) {
       onLine(-1, 'USB Flash Process Exception: $e');
       return (false, -1);
+    } finally {
+      _activeEsptoolProcess = null;
     }
+  }
+
+  /// Only retry at 115200 baud for genuine serial sync / timeout / packet errors.
+  /// Never retries on `Wrong chip argument`, missing files, or locked COM ports.
+  bool _isSerialSyncOrTimeoutError(int exitCode, List<String> logs) {
+    final joined = logs.join('\n').toLowerCase();
+    if (joined.contains('wrong chip') ||
+        joined.contains('this chip is ') ||
+        joined.contains('no such file') ||
+        joined.contains('does not exist') ||
+        joined.contains('access is denied') ||
+        joined.contains('could not open port') ||
+        joined.contains('permissionerror')) {
+      return false;
+    }
+    return joined.contains('timed out') ||
+        joined.contains('failed to connect') ||
+        joined.contains('no serial data') ||
+        joined.contains('invalid head of packet') ||
+        joined.contains('packet header') ||
+        joined.contains('sync');
   }
 
   String _humanizeEsptoolError(String port, int exitCode, List<String> logs) {
     final joined = logs.join('\n').toLowerCase();
+    if (joined.contains('wrong chip') || joined.contains('this chip is ')) {
+      return 'Chip mismatch on $port. Select the matching Chip Variant in the dropdown above and click Retry Flash.';
+    }
     if (joined.contains('access is denied') ||
         joined.contains('could not open port') ||
         joined.contains('permissionerror') ||
         joined.contains('in use')) {
-      return 'Close Arduino IDE / Serial Monitor using $port, then click Flash again.';
+      return 'Close Arduino IDE / Serial Monitor using $port, then click Retry Flash.';
     }
     if (joined.contains('timed out waiting for packet header') ||
         joined.contains('failed to connect') ||
         joined.contains('wrong boot mode')) {
-      return 'Hold the BOOT button on the ESP32 while clicking Flash again.';
+      return 'Hold the BOOT button on the ESP32 and click Retry Flash.';
     }
     if (joined.contains('no serial data received') ||
         joined.contains('filenotfounderror')) {
-      return 'Check USB data cable (not charge-only) on $port and retry.';
+      return 'Check USB data cable (not charge-only) on $port and click Retry Flash.';
     }
-    return 'esptool exited with code $exitCode on $port. Expand terminal log for details.';
+    return 'esptool exited with code $exitCode on $port. Expand log or click Retry Flash.';
   }
 }

@@ -4,6 +4,7 @@ import 'package:river_boat_controller/models/telemetry.dart';
 import 'package:river_boat_controller/services/app_self_update_service.dart';
 import 'package:river_boat_controller/services/github_release_service.dart';
 import 'package:river_boat_controller/widgets/app_update_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('GithubRelease & Assets Model', () {
@@ -58,8 +59,14 @@ void main() {
     });
   });
 
-  group('AppSelfUpdateService - Version Comparison', () {
-    test('Detects available update when remote tag is higher than installed', () {
+  group('AppSelfUpdateService - Version Comparison & Popup Loop Fix', () {
+    tearDown(() {
+      AppSelfUpdateService.instance.setInstalledVersionForTest(null);
+      AppSelfUpdateService.instance.setAvailableUpdateForTest(null);
+    });
+
+    test('Detects available update ONLY when remote > installed strictly', () {
+      AppSelfUpdateService.instance.setInstalledVersionForTest('1.3.1+5');
       final releaseNewer = GithubRelease(
         id: 1,
         tagName: 'v1.4.0',
@@ -69,8 +76,17 @@ void main() {
         assets: [],
       );
 
-      final releaseCurrent = GithubRelease(
+      final releaseEqual = GithubRelease(
         id: 2,
+        tagName: 'v1.3.1',
+        name: 'v1.3.1',
+        body: '',
+        publishedAt: DateTime.now(),
+        assets: [],
+      );
+
+      final releaseOlder = GithubRelease(
+        id: 3,
         tagName: 'v1.3.0',
         name: 'v1.3.0',
         body: '',
@@ -79,8 +95,108 @@ void main() {
       );
 
       expect(AppSelfUpdateService.instance.isAppUpdateAvailable(releaseNewer), isTrue);
-      expect(AppSelfUpdateService.instance.isAppUpdateAvailable(releaseCurrent), isFalse);
+      expect(AppSelfUpdateService.instance.isAppUpdateAvailable(releaseEqual), isFalse);
+      expect(AppSelfUpdateService.instance.isAppUpdateAvailable(releaseOlder), isFalse);
       expect(AppSelfUpdateService.instance.isAppUpdateAvailable(null), isFalse);
+    });
+
+    test('Ignores fw-v* firmware tags and requires >1MB platform installer asset', () {
+      AppSelfUpdateService.instance.setInstalledVersionForTest('1.3.1');
+
+      final fwOnlyRelease = GithubRelease(
+        id: 10,
+        tagName: 'fw-v2.0.0',
+        name: 'Firmware Only',
+        body: '',
+        publishedAt: DateTime.now(),
+        assets: const [
+          GithubReleaseAsset(
+            name: 'RivSweep-GCS-Android.apk',
+            browserDownloadUrl: 'https://example.com/a.apk',
+            size: 35000000,
+          ),
+        ],
+      );
+
+      final missingApkRelease = GithubRelease(
+        id: 11,
+        tagName: 'v1.4.0',
+        name: 'No APK Release',
+        body: '',
+        publishedAt: DateTime.now(),
+        assets: const [
+          GithubReleaseAsset(
+            name: 'RivSweep-GCS-Windows-Portable-x64.zip',
+            browserDownloadUrl: 'https://example.com/w.zip',
+            size: 28000000,
+          ),
+          GithubReleaseAsset(
+            name: 'RivSweep-GCS-Android.apk',
+            browserDownloadUrl: 'https://example.com/tiny.apk',
+            size: 50000, // Too small (< 1,000,000 bytes)
+          ),
+        ],
+      );
+
+      final validApkRelease = GithubRelease(
+        id: 12,
+        tagName: 'v1.4.0',
+        name: 'Valid Release',
+        body: '',
+        publishedAt: DateTime.now(),
+        assets: const [
+          GithubReleaseAsset(
+            name: 'RivSweep-GCS-Android.apk',
+            browserDownloadUrl: 'https://example.com/RivSweep-GCS-Android.apk',
+            size: 35000000,
+          ),
+        ],
+      );
+
+      // Android check ignores fw-v* and requires >1MB APK
+      expect(
+        AppSelfUpdateService.instance.findLatestValidAppRelease(
+          [fwOnlyRelease, missingApkRelease],
+          isWindowsOverride: false,
+          isAndroidOverride: true,
+        ),
+        isNull,
+      );
+
+      expect(
+        AppSelfUpdateService.instance.findLatestValidAppRelease(
+          [fwOnlyRelease, validApkRelease],
+          isWindowsOverride: false,
+          isAndroidOverride: true,
+        )?.tagName,
+        equals('v1.4.0'),
+      );
+
+      // Windows check ignores fw-v* and accepts >1MB Portable ZIP
+      expect(
+        AppSelfUpdateService.instance.findLatestValidAppRelease(
+          [fwOnlyRelease, missingApkRelease],
+          isWindowsOverride: true,
+          isAndroidOverride: false,
+        )?.tagName,
+        equals('v1.4.0'),
+      );
+    });
+
+    test('Clears stale pending_update_version & dismissed_app_update_version on launch', () async {
+      SharedPreferences.setMockInitialValues({
+        AppSelfUpdateService.kPendingUpdateVersionKey: '1.3.1',
+        AppSelfUpdateService.kDismissedUpdateVersionKey: '1.3.1',
+      });
+      AppSelfUpdateService.instance.setInstalledVersionForTest('1.3.1');
+
+      await AppSelfUpdateService.instance.clearStaleUpdateStateOnLaunch();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(AppSelfUpdateService.kPendingUpdateVersionKey), isNull);
+      expect(prefs.getString(AppSelfUpdateService.kDismissedUpdateVersionKey), isNull);
+
+      await AppSelfUpdateService.instance.dismissAppUpdateVersion('v1.5.0');
+      expect(await AppSelfUpdateService.instance.getDismissedUpdateVersion(), '1.5.0');
     });
   });
 
@@ -164,7 +280,7 @@ void main() {
       expect(find.text('rivsweep-esp32-ota.bin'), findsOneWidget);
 
       // Verify action buttons
-      expect(find.text('Remind Me Later'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
     });
   });
 }

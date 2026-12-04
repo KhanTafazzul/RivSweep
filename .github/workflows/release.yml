@@ -25,18 +25,17 @@ jobs:
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
 
-      - name: Build Firmware with PlatformIO
+      - name: Build Firmware for All 5 ESP32 Variants
         run: |
           cd esp32_firmware
-          pio run
+          pio run -e esp32 -e esp32s3 -e esp32c3 -e esp32s2 -e esp32c6
 
       - name: Upload ESP32 Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: esp32-binaries
           path: |
-            esp32_firmware/.pio/build/esp32dev/rivsweep-esp32-factory.bin
-            esp32_firmware/.pio/build/esp32dev/rivsweep-esp32-ota.bin
+            esp32_firmware/release_assets/rivsweep-*.bin
 
   build-windows:
     name: Build RivSweep GCS Windows App
@@ -91,10 +90,16 @@ jobs:
       - name: Set up Android SDK & Accept Licenses
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;36.0.0"
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
+            cmake;3.22.1
 
       - name: Accept Android Licenses
-        run: yes | sdkmanager --licenses || true
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -105,6 +110,8 @@ jobs:
       - name: Install Flutter Dependencies
         run: |
           cd flutter_app
+          flutter config --android-sdk "$ANDROID_SDK_ROOT" || true
+          yes | flutter doctor --android-licenses > /dev/null 2>&1 || true
           flutter pub get
 
       - name: Build Android APK
@@ -112,6 +119,7 @@ jobs:
           chmod +x flutter_app/android/gradlew
           cd flutter_app
           flutter build apk --release
+          ls -lh build/app/outputs/flutter-apk/app-release.apk
           cp build/app/outputs/flutter-apk/app-release.apk ../RivSweep-GCS-Android.apk
 
       - name: Upload Android Artifact
@@ -153,10 +161,9 @@ jobs:
       - name: Create GitHub Release & Upload Assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'v1.2.0' }}
+          tag_name: ${{ github.event.inputs.tag_name || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'v1.4.0' }}
           files: |
-            release_assets/rivsweep-esp32-factory.bin
-            release_assets/rivsweep-esp32-ota.bin
+            release_assets/rivsweep-*.bin
             release_assets/RivSweep-GCS-Windows.exe
             release_assets/RivSweep-GCS-Windows-Portable-x64.zip
             release_assets/RivSweep-GCS-Android.apk
