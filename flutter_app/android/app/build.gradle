@@ -24,7 +24,7 @@ if (flutterVersionName == null) {
 
 android {
     namespace "com.falix.river_boat_controller"
-    compileSdkVersion 34
+    compileSdkVersion 36
     ndkVersion flutter.ndkVersion
 
     compileOptions {

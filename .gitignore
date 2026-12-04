@@ -6,6 +6,8 @@ build/
 **/.dart_tool/
 .gradle/
 **/.gradle/
+.kotlin/
+**/.kotlin/
 
 # Local configuration & credentials
 **/local.properties

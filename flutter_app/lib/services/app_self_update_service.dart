@@ -4,7 +4,7 @@ import 'package:open_filex/open_filex.dart';
 import 'github_release_service.dart';
 
 class AppSelfUpdateService {
-  static const String kAppInstalledVersion = '1.3.0';
+  static const String kAppInstalledVersion = '1.3.1';
 
   static final AppSelfUpdateService instance = AppSelfUpdateService._internal();
   AppSelfUpdateService._internal();
