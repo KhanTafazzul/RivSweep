@@ -24,7 +24,7 @@ struct GpsCoord {
     GpsCoord(double la, double ln) : lat(la), lng(ln), valid(true) {}
 };
 
-static const int MAX_SYNCED_WAYPOINTS = 25;
+static const int MAX_SYNCED_WAYPOINTS = 28;
 static const int MAX_LOCAL_TRAIL = 60;
 
 class BoatNavigation {

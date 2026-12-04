@@ -36,6 +36,12 @@ class Win32Window {
   // |Show| is called. Returns true if the window was created successfully.
   bool Create(const std::wstring& title, const Point& origin, const Size& size);
 
+  // Creates a centered borderless floating splash window (Photoshop-style).
+  bool CreateBorderlessSplash(const std::wstring& title, const Size& size);
+
+  // Restores full decorated window chrome and expands centered on screen.
+  void TransitionToMainWindow(const Size& main_size);
+
   // Show the current window. Returns true if the window was successfully shown.
   bool Show();
 

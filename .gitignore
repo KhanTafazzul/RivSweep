@@ -21,6 +21,11 @@ Thumbs.db
 # Agent runtime files
 .agent/
 .agents/
+.hyperframes/
+**/.hyperframes/
+.snapshots/
+**/.snapshots/
+brag-output-*/
 
 # Release binary packages
 RivSweep-GCS-*

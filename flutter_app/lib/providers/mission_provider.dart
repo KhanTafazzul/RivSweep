@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
@@ -57,9 +58,12 @@ class MissionProvider extends ChangeNotifier {
     _loadSavedSettings();
   }
 
+  Future<void> reloadSavedSettings() => _loadSavedSettings();
+
   Future<void> _loadSavedSettings() async {
     try {
-      final savedWidth = await DatabaseService.instance.getSetting('boat_width');
+      final db = DatabaseService.instance;
+      final savedWidth = await db.getSetting('boat_width');
       if (savedWidth != null) {
         final parsed = double.tryParse(savedWidth);
         if (parsed != null && parsed >= 0.2 && parsed <= 10.0) {
@@ -67,10 +71,63 @@ class MissionProvider extends ChangeNotifier {
           if (_gridPolygon.length >= 3) {
             _generateLawnmowerGrid();
           }
-          notifyListeners();
         }
       }
+      final savedMaxLimit = await db.getSetting('max_limit_enabled');
+      if (savedMaxLimit != null) {
+        _isMaxLimitEnabled = savedMaxLimit == 'true';
+      }
+      final savedMapStyle = await db.getSetting('map_style_mode');
+      if (savedMapStyle != null) {
+        final idx = int.tryParse(savedMapStyle);
+        if (idx != null && idx >= 0 && idx < MapStyleMode.values.length) {
+          _mapStyleMode = MapStyleMode.values[idx];
+        }
+      }
+      final savedFollow = await db.getSetting('follow_boat');
+      if (savedFollow != null) {
+        _followBoat = savedFollow == 'true';
+      }
+      final savedGeofenceArmed = await db.getSetting('geofence_armed');
+      if (savedGeofenceArmed != null) {
+        _geofenceArmed = savedGeofenceArmed == 'true';
+      }
+      final savedHeatmap = await db.getSetting('show_heatmap');
+      if (savedHeatmap != null) {
+        _showHeatmap = savedHeatmap == 'true';
+      }
+      final savedFlow = await db.getSetting('show_flow_vectors');
+      if (savedFlow != null) {
+        _showFlowVectors = savedFlow == 'true';
+      }
+      final savedPnr = await db.getSetting('show_pnr_ring');
+      if (savedPnr != null) {
+        _showPnrRing = savedPnr == 'true';
+      }
+      final savedPoly = await db.getSetting('geofence_polygon');
+      if (savedPoly != null && savedPoly.isNotEmpty) {
+        final decoded = jsonDecode(savedPoly);
+        if (decoded is List && decoded.length >= 3) {
+          _geofencePolygon
+            ..clear()
+            ..addAll(decoded.whereType<List>().where((e) => e.length >= 2).map(
+                  (e) => LatLng((e[0] as num).toDouble(), (e[1] as num).toDouble()),
+                ));
+        }
+      }
+      notifyListeners();
     } catch (_) {}
+  }
+
+  void _saveGeofencePolygon() {
+    if (_geofencePolygon.length < 3) {
+      DatabaseService.instance.saveSetting('geofence_polygon', '[]');
+      return;
+    }
+    final encoded = jsonEncode(
+      _geofencePolygon.map((pt) => [pt.latitude, pt.longitude]).toList(),
+    );
+    DatabaseService.instance.saveSetting('geofence_polygon', encoded);
   }
 
   void setBoatWidthMeters(double width) {
@@ -91,6 +148,7 @@ class MissionProvider extends ChangeNotifier {
     if (poly != null && poly.length >= 3) {
       _geofencePolygon.clear();
       _geofencePolygon.addAll(poly);
+      _saveGeofencePolygon();
       forceSyncRthRoute(boat);
       notifyListeners();
       return true;
@@ -182,6 +240,7 @@ class MissionProvider extends ChangeNotifier {
 
   void setMapStyleMode(MapStyleMode mode) {
     _mapStyleMode = mode;
+    DatabaseService.instance.saveSetting('map_style_mode', mode.index.toString());
     notifyListeners();
   }
 
@@ -200,6 +259,7 @@ class MissionProvider extends ChangeNotifier {
         _mapStyleMode = MapStyleMode.darkTrueColor;
         break;
     }
+    DatabaseService.instance.saveSetting('map_style_mode', _mapStyleMode.index.toString());
     notifyListeners();
   }
 
@@ -209,23 +269,27 @@ class MissionProvider extends ChangeNotifier {
     } else {
       _mapStyleMode = MapStyleMode.darkTrueColor;
     }
+    DatabaseService.instance.saveSetting('map_style_mode', _mapStyleMode.index.toString());
     notifyListeners();
   }
 
   void toggleFollowBoat() {
     _followBoat = !_followBoat;
+    DatabaseService.instance.saveSetting('follow_boat', _followBoat.toString());
     notifyListeners();
   }
 
   void toggleGeofenceArmed([bool? armed]) {
     _geofenceArmed = armed ?? !_geofenceArmed;
     if (!_geofenceArmed) _geofenceBreached = false;
+    DatabaseService.instance.saveSetting('geofence_armed', _geofenceArmed.toString());
     notifyListeners();
   }
 
   /// Strict Home-Screen-Only 100m Safety Limit Toggle
   void setMaxLimitEnabled(bool enabled, BoatProvider boat) {
     _isMaxLimitEnabled = enabled;
+    DatabaseService.instance.saveSetting('max_limit_enabled', enabled.toString());
     if (!enabled) {
       _atLimitAnchored = false;
     }
@@ -259,7 +323,9 @@ class MissionProvider extends ChangeNotifier {
     } else if (_interactionMode == MapInteractionMode.drawGeofencePolygon) {
       if (_geofencePolygon.length >= 3) {
         _geofenceArmed = true;
+        DatabaseService.instance.saveSetting('geofence_armed', 'true');
       }
+      _saveGeofencePolygon();
       _interactionMode = MapInteractionMode.none;
       notifyListeners();
     }
@@ -277,18 +343,21 @@ class MissionProvider extends ChangeNotifier {
 
   void toggleHeatmap(bool show) {
     _showHeatmap = show;
+    DatabaseService.instance.saveSetting('show_heatmap', show.toString());
     if (show) loadHeatmapData();
     notifyListeners();
   }
 
   void toggleFlowVectors(bool show) {
     _showFlowVectors = show;
+    DatabaseService.instance.saveSetting('show_flow_vectors', show.toString());
     if (show) loadFlowVectors();
     notifyListeners();
   }
 
   void togglePnrRing(bool show) {
     _showPnrRing = show;
+    DatabaseService.instance.saveSetting('show_pnr_ring', show.toString());
     notifyListeners();
   }
 
@@ -340,6 +409,7 @@ class MissionProvider extends ChangeNotifier {
   void clearGeofence() {
     _geofencePolygon.clear();
     _geofenceBreached = false;
+    _saveGeofencePolygon();
     notifyListeners();
   }
 

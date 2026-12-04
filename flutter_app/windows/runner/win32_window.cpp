@@ -3,6 +3,8 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+
 #include "resource.h"
 
 namespace {
@@ -14,6 +16,12 @@ namespace {
 /// See: https://docs.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
 #endif
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
@@ -147,6 +155,86 @@ bool Win32Window::Create(const std::wstring& title,
   UpdateTheme(window);
 
   return OnCreate();
+}
+
+bool Win32Window::CreateBorderlessSplash(const std::wstring& title,
+                                         const Size& size) {
+  Destroy();
+
+  const wchar_t* window_class =
+      WindowClassRegistrar::GetInstance()->GetWindowClass();
+
+  HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  GetMonitorInfoW(monitor, &mi);
+
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  double scale_factor = dpi / 96.0;
+
+  int phys_w = Scale(static_cast<int>(size.width), scale_factor);
+  int phys_h = Scale(static_cast<int>(size.height), scale_factor);
+  int work_w = mi.rcWork.right - mi.rcWork.left;
+  int work_h = mi.rcWork.bottom - mi.rcWork.top;
+  int origin_x = mi.rcWork.left + std::max(0, (work_w - phys_w) / 2);
+  int origin_y = mi.rcWork.top + std::max(0, (work_h - phys_h) / 2);
+
+  HWND window = CreateWindowEx(
+      WS_EX_APPWINDOW,
+      window_class,
+      title.c_str(),
+      WS_POPUP | WS_CLIPCHILDREN,
+      origin_x,
+      origin_y,
+      phys_w,
+      phys_h,
+      nullptr,
+      nullptr,
+      GetModuleHandle(nullptr),
+      this);
+
+  if (!window) {
+    return false;
+  }
+
+  UpdateTheme(window);
+  DWORD round_pref = DWMWCP_ROUND;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &round_pref,
+                        sizeof(round_pref));
+
+  return OnCreate();
+}
+
+void Win32Window::TransitionToMainWindow(const Size& main_size) {
+  if (!window_handle_) {
+    return;
+  }
+
+  HMONITOR monitor =
+      MonitorFromWindow(window_handle_, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  GetMonitorInfoW(monitor, &mi);
+
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  double scale_factor = dpi / 96.0;
+
+  int work_w = mi.rcWork.right - mi.rcWork.left;
+  int work_h = mi.rcWork.bottom - mi.rcWork.top;
+  int target_w =
+      std::min(Scale(static_cast<int>(main_size.width), scale_factor),
+               std::max(640, work_w - 40));
+  int target_h =
+      std::min(Scale(static_cast<int>(main_size.height), scale_factor),
+               std::max(480, work_h - 40));
+  int origin_x = mi.rcWork.left + std::max(0, (work_w - target_w) / 2);
+  int origin_y = mi.rcWork.top + std::max(0, (work_h - target_h) / 2);
+
+  SetWindowLongPtr(window_handle_, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+  SetWindowPos(window_handle_, HWND_TOP, origin_x, origin_y, target_w, target_h,
+               SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+  UpdateTheme(window_handle_);
+  SetForegroundWindow(window_handle_);
 }
 
 bool Win32Window::Show() {

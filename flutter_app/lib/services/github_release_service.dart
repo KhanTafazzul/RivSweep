@@ -5,6 +5,58 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
+enum Esp32HardwareTarget {
+  standard,
+  display4Inch,
+  display7Inch,
+}
+
+extension Esp32HardwareTargetExt on Esp32HardwareTarget {
+  String get shortLabel {
+    switch (this) {
+      case Esp32HardwareTarget.standard:
+        return 'Standard ESP32';
+      case Esp32HardwareTarget.display4Inch:
+        return '4" Touch Display';
+      case Esp32HardwareTarget.display7Inch:
+        return '7" Touch Display';
+    }
+  }
+
+  String get pioEnvName {
+    switch (this) {
+      case Esp32HardwareTarget.standard:
+        return 'esp32dev';
+      case Esp32HardwareTarget.display4Inch:
+        return 'esp32_display_4inch';
+      case Esp32HardwareTarget.display7Inch:
+        return 'esp32_display_7inch';
+    }
+  }
+
+  String get factoryFileName {
+    switch (this) {
+      case Esp32HardwareTarget.standard:
+        return 'rivsweep-esp32-factory.bin';
+      case Esp32HardwareTarget.display4Inch:
+        return 'rivsweep-esp32-4inch-factory.bin';
+      case Esp32HardwareTarget.display7Inch:
+        return 'rivsweep-esp32-7inch-factory.bin';
+    }
+  }
+
+  String get otaFileName {
+    switch (this) {
+      case Esp32HardwareTarget.standard:
+        return 'rivsweep-esp32-ota.bin';
+      case Esp32HardwareTarget.display4Inch:
+        return 'rivsweep-esp32-4inch-ota.bin';
+      case Esp32HardwareTarget.display7Inch:
+        return 'rivsweep-esp32-7inch-ota.bin';
+    }
+  }
+}
+
 class GithubReleaseAsset {
   final String name;
   final String browserDownloadUrl;
@@ -70,6 +122,24 @@ class GithubRelease {
       return assets.firstWhere((a) => a.name == 'rivsweep-esp32-factory.bin');
     } catch (_) {
       return null;
+    }
+  }
+
+  GithubReleaseAsset? otaAssetFor(Esp32HardwareTarget target) {
+    final targetName = target.otaFileName;
+    try {
+      return assets.firstWhere((a) => a.name == targetName);
+    } catch (_) {
+      return otaAsset;
+    }
+  }
+
+  GithubReleaseAsset? factoryAssetFor(Esp32HardwareTarget target) {
+    final targetName = target.factoryFileName;
+    try {
+      return assets.firstWhere((a) => a.name == targetName);
+    } catch (_) {
+      return factoryAsset;
     }
   }
 
@@ -260,9 +330,10 @@ class GithubReleaseService {
     required String tagName,
     required GithubReleaseAsset asset,
     void Function(double progress)? onProgress,
+    bool forceRefresh = false,
   }) async {
     final targetFile = await getCachedAssetFile(tagName, asset.name);
-    if (targetFile.existsSync() && targetFile.lengthSync() > 0) {
+    if (!forceRefresh && targetFile.existsSync() && targetFile.lengthSync() > 0) {
       onProgress?.call(1.0);
       return targetFile;
     }

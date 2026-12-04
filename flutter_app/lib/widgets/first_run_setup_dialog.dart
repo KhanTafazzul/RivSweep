@@ -1,50 +1,63 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
+import '../screens/connection_page.dart';
+import '../services/database_service.dart';
 import '../services/github_release_service.dart';
 import '../services/usb_flash_service.dart';
 import 'liquid_glass.dart';
-import 'connection_modal.dart';
 
+/// Water-Droplet Liquid Glass First-Time Boat Setup Wizard (Desktop Windows USB + Wi-Fi).
 class FirstRunSetupDialog extends StatefulWidget {
   const FirstRunSetupDialog({super.key});
 
-  /// Checks if initial setup has already been completed, and opens the wizard if not.
   static Future<void> checkAndShow(BuildContext context) async {
-    // USB flashing setup wizard is desktop-only (Windows, macOS, Linux).
-    // On Android tablets/phones, connections are made wirelessly over Wi-Fi.
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.environment.containsKey('FLUTTER_TEST'))) {
       return;
     }
     try {
+      final dbFlag = await DatabaseService.instance.getSetting('setup_wizard_completed');
+      if (dbFlag == 'true') return;
       final dir = await getApplicationSupportDirectory();
       final flagFile = File(p.join(dir.path, 'setup_wizard_completed.flag'));
-      if (!flagFile.existsSync()) {
-        if (context.mounted && Navigator.maybeOf(context) != null) {
-          showDialog(
-            context: context,
-            barrierDismissible: true,
-            barrierColor: Colors.black.withOpacity(0.65),
-            builder: (_) => const FirstRunSetupDialog(),
-          );
-        }
+      if (flagFile.existsSync()) {
+        await DatabaseService.instance.saveSetting('setup_wizard_completed', 'true');
+        return;
+      }
+      if (context.mounted && Navigator.maybeOf(context) != null) {
+        show(context);
       }
     } catch (e) {
       debugPrint('[FirstRunSetupDialog] Check error: $e');
     }
   }
 
-  /// Manually shows the setup wizard from settings.
   static void show(BuildContext context) {
-    showDialog(
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => const FirstRunSetupDialog(),
+      barrierLabel: 'Close setup wizard',
+      barrierColor: Colors.black.withOpacity(0.60),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, __, ___) => const Material(
+        type: MaterialType.transparency,
+        child: FirstRunSetupDialog(),
+      ),
+      transitionBuilder: (_, anim, __, child) {
+        final curve = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curve),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -54,11 +67,9 @@ class FirstRunSetupDialog extends StatefulWidget {
 
 class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   int _currentStep = 1;
-
-  // COM Ports & Flashing State
   List<UsbComPort> _ports = [];
   UsbComPort? _selectedPort;
-  int _selectedBaud = 921600;
+  int _baudIndex = 0; // 0 = 921600, 1 = 115200
   bool _isLoadingPorts = false;
   bool _isFlashing = false;
   double _flashProgress = 0.0;
@@ -74,7 +85,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   }
 
   Future<void> _refreshPorts() async {
-    if (!Platform.isWindows) return;
+    if (kIsWeb || !Platform.isWindows) return;
     setState(() => _isLoadingPorts = true);
     final ports = await UsbFlashService.instance.discoverComPorts();
     if (mounted) {
@@ -105,17 +116,16 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
     try {
       final releases = await GithubReleaseService.instance.fetchReleases();
       final latest = releases.first;
+      final baud = _baudIndex == 0 ? 921600 : 115200;
 
       final success = await UsbFlashService.instance.flashFactoryFirmware(
         port: _selectedPort!.port,
-        baud: _selectedBaud,
+        baud: baud,
         release: latest,
         onProgress: (prog, line) {
           if (mounted) {
             setState(() {
-              if (prog >= 0) {
-                _flashProgress = prog;
-              }
+              if (prog >= 0) _flashProgress = prog;
               _statusMessage = line;
               _consoleLogs.add(line);
             });
@@ -129,7 +139,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
           _flashSucceeded = success;
           if (success) {
             _flashProgress = 1.0;
-            _statusMessage = 'Initial Firmware Installed! All future updates will work wirelessly over Wi-Fi.';
+            _statusMessage = 'Initial Firmware Installed! Future updates work wirelessly over Wi-Fi.';
           } else {
             _statusMessage = 'Flashing stopped or failed. Check USB cable and port.';
           }
@@ -147,6 +157,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   }
 
   Future<void> _markSetupComplete() async {
+    await DatabaseService.instance.saveSetting('setup_wizard_completed', 'true');
     try {
       final dir = await getApplicationSupportDirectory();
       final flagFile = File(p.join(dir.path, 'setup_wizard_completed.flag'));
@@ -162,23 +173,21 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
     final size = MediaQuery.of(context).size;
-    // Bounded strictly by available viewport height so it fits any DPI scale (100%, 125%, 150%)
     final dialogWidth = (size.width - 32.0).clamp(320.0, 700.0);
     final dialogHeight = (size.height - 32.0).clamp(380.0, 620.0);
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: LiquidGlassContainer(
-        borderRadius: BorderRadius.circular(24),
-        padding: const EdgeInsets.all(16),
-        customBorderColor: Colors.white.withOpacity(0.18),
-        child: SizedBox(
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: LiquidGlassLens(
+          variant: LiquidGlassVariant.frostedSheet,
+          borderRadius: BorderRadius.circular(24),
+          padding: const EdgeInsets.all(16),
           width: dialogWidth,
           height: dialogHeight,
           child: Column(
             children: [
-              // Top Bar & Logo
+              // Top Bar
               Row(
                 children: [
                   Container(
@@ -200,34 +209,29 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                       children: [
                         const Text(
                           'FIRST-TIME BOAT SETUP WIZARD',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.6,
-                          ),
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 0.6),
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
                         Text(
                           'USB is only required once. All future updates are 100% wireless.',
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.65),
-                            fontSize: 11.5,
-                          ),
+                          style: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 11.5),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                  const SizedBox(width: 8),
+                  LiquidGlassOrb(
+                    size: 36,
                     tooltip: 'Skip Setup & Enter App',
-                    onPressed: _markSetupComplete,
+                    onTap: _markSetupComplete,
+                    child: const Icon(Icons.close, color: Colors.white70, size: 18),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
 
-              // Step Indicator Pills
               Row(
                 children: [
                   _stepIndicator(1, 'STEP 1: USB INITIAL FLASH', _currentStep == 1, _flashSucceeded),
@@ -237,7 +241,6 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
               ),
               const SizedBox(height: 16),
 
-              // Step Content Area (Scrollable)
               Expanded(
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
@@ -246,8 +249,6 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
               ),
 
               const SizedBox(height: 14),
-
-              // Navigation Bottom Row
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -271,7 +272,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                     LiquidGlassButton(
                       onTap: () => setState(() => _currentStep = 2),
                       borderRadius: BorderRadius.circular(12),
-                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
+                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.22),
                       borderColor: LiquidGlassTheme.accentRiverOlive,
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                       child: Row(
@@ -289,7 +290,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                     LiquidGlassButton(
                       onTap: _markSetupComplete,
                       borderRadius: BorderRadius.circular(12),
-                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.25),
+                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.26),
                       borderColor: LiquidGlassTheme.accentRiverOlive,
                       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                       child: const Row(
@@ -310,15 +311,15 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   }
 
   Widget _stepIndicator(int stepNum, String title, bool isActive, bool isDone) {
-    final col = isDone ? LiquidGlassTheme.accentRiverOlive : (isActive ? LiquidGlassTheme.accentCyanNav : Colors.white38);
+    final col = isDone
+        ? LiquidGlassTheme.accentRiverOlive
+        : (isActive ? LiquidGlassTheme.accentCyanNav : Colors.white38);
     return Expanded(
-      child: Container(
+      child: LiquidGlassLens(
+        variant: LiquidGlassVariant.recessedWell,
+        borderRadius: BorderRadius.circular(10),
+        accentColor: isActive ? col : null,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-        decoration: BoxDecoration(
-          color: isActive ? col.withOpacity(0.15) : Colors.white.withOpacity(0.04),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: isActive ? col : Colors.white12, width: 1.2),
-        ),
         child: Row(
           children: [
             Icon(isDone ? Icons.check_circle : Icons.circle_outlined, size: 14, color: col),
@@ -326,12 +327,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
             Expanded(
               child: Text(
                 title,
-                style: TextStyle(
-                  color: col,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.3,
-                ),
+                style: TextStyle(color: col, fontSize: 10.5, fontWeight: FontWeight.bold, letterSpacing: 0.3),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -342,14 +338,11 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
   }
 
   Widget _buildStep1Usb(BuildContext context) {
-    if (!Platform.isWindows) {
-      return Container(
+    if (kIsWeb || !Platform.isWindows) {
+      return LiquidGlassLens(
+        variant: LiquidGlassVariant.recessedWell,
+        borderRadius: BorderRadius.circular(14),
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white12),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -357,26 +350,30 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
               children: [
                 Icon(Icons.info_outline, size: 20, color: LiquidGlassTheme.accentCyanNav),
                 SizedBox(width: 10),
-                Text('ONE-TIME USB FLASH (WINDOWS PC ONLY)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                Expanded(
+                  child: Text(
+                    'ONE-TIME USB FLASH (WINDOWS PC ONLY)',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 10),
             const Text(
-              'Initial blank-chip installation of the factory firmware is performed once using the Windows desktop app via USB cable. Once flashed, your ESP32 has dual-bank OTA enabled and all future updates happen 100% wirelessly over Wi-Fi right from this Android device.\n\nIf your boat already has the firmware installed, proceed directly to Wi-Fi setup below.',
-              style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12, height: 1.45),
+              'Initial blank-chip installation of factory firmware is performed once using the Windows desktop app via USB cable. Once flashed, dual-bank OTA lets future updates run wirelessly.',
+              style: TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 14),
-            SizedBox(
+            LiquidGlassButton(
               width: double.infinity,
-              height: 48,
-              child: LiquidGlassButton(
-                onTap: () => setState(() => _currentStep = 2),
-                borderRadius: BorderRadius.circular(12),
-                backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
-                borderColor: LiquidGlassTheme.accentRiverOlive,
-                child: const Center(
-                  child: Text('PROCEED TO WI-FI SETUP', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                ),
+              height: 46,
+              onTap: () => setState(() => _currentStep = 2),
+              borderRadius: BorderRadius.circular(12),
+              backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
+              borderColor: LiquidGlassTheme.accentRiverOlive,
+              child: const Center(
+                child: Text('PROCEED TO WI-FI SETUP', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
               ),
             ),
           ],
@@ -387,14 +384,10 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // USB Ports & Baud Rate Selection Card
-        Container(
+        LiquidGlassLens(
+          variant: LiquidGlassVariant.recessedWell,
+          borderRadius: BorderRadius.circular(14),
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.04),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white12),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -402,124 +395,80 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('1. DETECTED USB SERIAL PORTS', style: LiquidGlassTheme.sectionHeader),
-                  if (_isLoadingPorts)
-                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: LiquidGlassTheme.accentCyanNav))
-                  else
-                    InkWell(
-                      onTap: _refreshPorts,
-                      child: const Row(
-                        children: [
-                          Icon(Icons.refresh, size: 14, color: LiquidGlassTheme.accentCyanNav),
-                          SizedBox(width: 4),
-                          Text('REFRESH PORTS', style: TextStyle(color: LiquidGlassTheme.accentCyanNav, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
+                  LiquidGlassButton(
+                    borderRadius: BorderRadius.circular(8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    isDisabled: _isLoadingPorts,
+                    onTap: _refreshPorts,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.refresh, size: 14, color: LiquidGlassTheme.accentCyanNav),
+                        SizedBox(width: 4),
+                        Text('REFRESH PORTS', style: TextStyle(color: LiquidGlassTheme.accentCyanNav, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                      ],
                     ),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
-
-              // Dropdown
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.3),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<UsbComPort>(
-                    isExpanded: true,
-                    dropdownColor: const Color(0xFF1B2228),
-                    value: _ports.any((p) => p.port == _selectedPort?.port)
-                        ? _ports.firstWhere((p) => p.port == _selectedPort?.port)
-                        : (_ports.isNotEmpty ? _ports.first : null),
-                    items: _ports.map((p) => DropdownMenuItem(
-                      value: p,
-                      child: Text(
-                        p.friendlyName,
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontFamily: 'monospace'),
-                      ),
-                    )).toList(),
-                    onChanged: _isFlashing ? null : (val) => setState(() => _selectedPort = val),
-                  ),
-                ),
+              LiquidGlassDropdown<UsbComPort>(
+                value: _selectedPort,
+                items: _ports,
+                labelBuilder: (p) => p.friendlyName,
+                disabled: _isFlashing,
+                onChanged: (val) => setState(() => _selectedPort = val),
               ),
-
               const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  const Text('Flashing Baud Rate:', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                  const SizedBox(width: 10),
-                  ChoiceChip(
-                    label: const Text('921600 (High Speed)', style: TextStyle(fontSize: 10.5)),
-                    selected: _selectedBaud == 921600,
-                    onSelected: (sel) => setState(() => _selectedBaud = 921600),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: const Text('115200 (Safe)', style: TextStyle(fontSize: 10.5)),
-                    selected: _selectedBaud == 115200,
-                    onSelected: (sel) => setState(() => _selectedBaud = 115200),
-                  ),
-                ],
+              LiquidGlassSegmentedControl(
+                selectedIndex: _baudIndex,
+                items: const ['921600 (HIGH SPEED)', '115200 (SAFE)'],
+                height: 40,
+                activeColor: LiquidGlassTheme.accentCyanNav,
+                onSelect: (idx) => setState(() => _baudIndex = idx),
               ),
             ],
           ),
         ),
-
         const SizedBox(height: 12),
 
-        // Primary 50px Action Button
-        SizedBox(
+        LiquidGlassButton(
           width: double.infinity,
           height: 50,
-          child: LiquidGlassButton(
-            onTap: _isFlashing ? null : _startUsbFlash,
-            borderRadius: BorderRadius.circular(14),
-            backgroundColor: _flashSucceeded
-                ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.3)
-                : LiquidGlassTheme.accentCyanNav.withOpacity(0.25),
-            borderColor: _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (_isFlashing)
-                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                else
-                  Icon(_flashSucceeded ? Icons.check_circle : Icons.usb, size: 20, color: Colors.white),
-                const SizedBox(width: 10),
-                Text(
+          isDisabled: _isFlashing,
+          onTap: _startUsbFlash,
+          borderRadius: BorderRadius.circular(14),
+          backgroundColor: _flashSucceeded
+              ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.28)
+              : LiquidGlassTheme.accentCyanNav.withOpacity(0.24),
+          borderColor: _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (_isFlashing)
+                const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              else
+                Icon(_flashSucceeded ? Icons.check_circle : Icons.usb, size: 20, color: Colors.white),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
                   _isFlashing
                       ? 'INSTALLING INITIAL FIRMWARE...'
                       : (_flashSucceeded ? 'INITIAL FIRMWARE INSTALLED (RE-FLASH)' : 'INSTALL INITIAL FIRMWARE VIA USB'),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12.5,
-                    letterSpacing: 0.5,
-                  ),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12.5),
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-
         const SizedBox(height: 10),
 
-        // Live Progress Bar & Status Text
         if (_isFlashing || _flashProgress > 0) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: _flashProgress,
-              minHeight: 8,
-              backgroundColor: Colors.white12,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
-              ),
-            ),
+          LiquidGlassProgressBar(
+            value: _flashProgress,
+            height: 7,
+            activeColor: _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
           ),
           const SizedBox(height: 6),
           Row(
@@ -528,78 +477,53 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
               Expanded(
                 child: Text(
                   _statusMessage,
-                  style: TextStyle(
-                    color: _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : Colors.white70,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: TextStyle(color: _flashSucceeded ? LiquidGlassTheme.accentRiverOlive : Colors.white70, fontSize: 11),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               Text(
                 '${(_flashProgress * 100).toStringAsFixed(0)}%',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold,
-                ),
+                style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 11),
               ),
             ],
           ),
           const SizedBox(height: 8),
         ],
 
-        // Expandable Terminal Log
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.4),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: Colors.white12),
-          ),
+        LiquidGlassLens(
+          variant: LiquidGlassVariant.recessedWell,
+          borderRadius: BorderRadius.circular(10),
           child: Column(
             children: [
-              InkWell(
+              LiquidGlassButton(
+                borderRadius: BorderRadius.circular(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 onTap: () => setState(() => _isLogExpanded = !_isLogExpanded),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.terminal, size: 14, color: Colors.white60),
-                          SizedBox(width: 6),
-                          Text('FLASH TERMINAL OUTPUT', style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      Icon(_isLogExpanded ? Icons.expand_less : Icons.expand_more, size: 16, color: Colors.white60),
-                    ],
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.terminal, size: 14, color: Colors.white60),
+                        SizedBox(width: 6),
+                        Text('FLASH TERMINAL OUTPUT', style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    Icon(_isLogExpanded ? Icons.expand_less : Icons.expand_more, size: 16, color: Colors.white60),
+                  ],
                 ),
               ),
               if (_isLogExpanded)
-                Container(
-                  height: 120,
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(8),
-                  decoration: const BoxDecoration(
-                    border: Border(top: BorderSide(color: Colors.white10)),
-                  ),
+                SizedBox(
+                  height: 110,
                   child: ListView.builder(
                     reverse: true,
+                    padding: const EdgeInsets.all(8),
                     itemCount: _consoleLogs.length,
-                    itemBuilder: (ctx, i) {
-                      final revIdx = _consoleLogs.length - 1 - i;
-                      return Text(
-                        _consoleLogs[revIdx],
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 10,
-                          fontFamily: 'monospace',
-                        ),
-                      );
-                    },
+                    itemBuilder: (_, i) => Text(
+                      _consoleLogs[_consoleLogs.length - 1 - i],
+                      style: const TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 10, fontFamily: 'monospace'),
+                    ),
                   ),
                 ),
             ],
@@ -615,13 +539,10 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        LiquidGlassLens(
+          variant: LiquidGlassVariant.recessedWell,
+          borderRadius: BorderRadius.circular(14),
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.04),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white12),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -633,25 +554,21 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                 ],
               ),
               const SizedBox(height: 10),
-              _credRow('Network SSID:', 'RiverBoat_Network', Icons.wifi),
-              _credRow('Security Password:', 'rivercleaner', Icons.key),
+              _credRow('Network SSID:', boat.softApSsid, Icons.wifi),
+              _credRow('Security Password:', boat.softApPass, Icons.key),
               _credRow('Static IP Address:', '192.168.4.1', Icons.dns),
               _credRow('WebSocket Port:', '81 (AES-256 encrypted)', Icons.lock),
               _credRow('Wireless OTA Port:', '80 (Dual-Bank HTTP)', Icons.system_update_alt),
             ],
           ),
         ),
-
         const SizedBox(height: 12),
 
-        // Live Connection Status Banner
-        Container(
+        LiquidGlassLens(
+          variant: LiquidGlassVariant.recessedWell,
+          borderRadius: BorderRadius.circular(12),
+          accentColor: isConnected ? LiquidGlassTheme.accentRiverOlive : null,
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isConnected ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.18) : Colors.white.withOpacity(0.05),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isConnected ? LiquidGlassTheme.accentRiverOlive : Colors.white12),
-          ),
           child: Row(
             children: [
               Icon(
@@ -675,8 +592,8 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
                     const SizedBox(height: 2),
                     Text(
                       isConnected
-                          ? 'Firmware: v${boat.telemetry.fwVer} | Latency: ${boat.latencyMs}ms | Battery: ${boat.telemetry.batteryPct.toStringAsFixed(0)}%'
-                          : 'Ensure boat battery is plugged in and device is connected to "RiverBoat_Network".',
+                          ? 'Firmware: v${boat.telemetry.fwVer} | Latency: ${boat.latencyMs}ms'
+                          : 'Connect your device to "${boat.softApSsid}" Wi-Fi.',
                       style: const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ],
@@ -685,46 +602,45 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
             ],
           ),
         ),
-
         const SizedBox(height: 14),
 
         Row(
           children: [
             Expanded(
-              child: SizedBox(
-                height: 48,
-                child: LiquidGlassButton(
-                  onTap: () => ConnectionModal.show(context),
-                  borderRadius: BorderRadius.circular(12),
-                  borderColor: LiquidGlassTheme.accentCyanNav,
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.settings_ethernet, size: 16, color: LiquidGlassTheme.accentCyanNav),
-                      SizedBox(width: 6),
-                      Text('OPEN CONNECTION HUB', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5)),
-                    ],
-                  ),
+              child: LiquidGlassButton(
+                height: 46,
+                onTap: () => ConnectionPage.open(context),
+                borderRadius: BorderRadius.circular(12),
+                borderColor: LiquidGlassTheme.accentCyanNav,
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.settings_ethernet, size: 16, color: LiquidGlassTheme.accentCyanNav),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text('OPEN CONNECTION HUB', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5), overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
                 ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: SizedBox(
-                height: 48,
-                child: LiquidGlassButton(
-                  onTap: () => boat.connect(),
-                  borderRadius: BorderRadius.circular(12),
-                  backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
-                  borderColor: LiquidGlassTheme.accentRiverOlive,
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.refresh, size: 16, color: LiquidGlassTheme.accentRiverOlive),
-                      SizedBox(width: 6),
-                      Text('TEST LINK NOW', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5)),
-                    ],
-                  ),
+              child: LiquidGlassButton(
+                height: 46,
+                onTap: () => boat.connect(),
+                borderRadius: BorderRadius.circular(12),
+                backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.2),
+                borderColor: LiquidGlassTheme.accentRiverOlive,
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.refresh, size: 16, color: LiquidGlassTheme.accentRiverOlive),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text('TEST LINK NOW', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5), overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -749,12 +665,7 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
           ),
           Text(
             value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11.5,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'monospace',
-            ),
+            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
           ),
         ],
       ),

@@ -105,4 +105,25 @@
 #define TELEMETRY_NORMAL_MS   1000  // 1 Hz
 #define TELEMETRY_ECO_MS      5000  // 0.2 Hz
 
+// ====================================================================
+// DEFAULT BOAT IDENTITY & OWNER PROFILE (OVERWRITTEN VIA PROVISIONING NVS)
+// ====================================================================
+#define DEFAULT_BOAT_NAME     "RivSweep-01"
+#define DEFAULT_OWNER_NAME    "RivSweep Operator"
+#define DEFAULT_OWNER_MOBILE  "Add on flash"
+#define DEFAULT_OWNER_WA      "Add on flash"
+#define DEFAULT_OWNER_IG      "@rivsweep"
+#define DEFAULT_OWNER_EMAIL   "support@rivsweep.local"
+
+// ====================================================================
+// OPTIONAL ON-BOARD TOUCH DISPLAY SPI / I2C PINOUT (4" & 7")
+// ====================================================================
+#define TFT_SPI_SCK           18
+#define TFT_SPI_MOSI          23
+#define TFT_SPI_MISO          19
+#define TFT_PIN_CS            15
+#define TFT_PIN_DC            5
+#define TFT_PIN_RST           -1
+#define TFT_TOUCH_CS          13
+
 #endif // CONFIG_H

@@ -26,6 +26,11 @@ class BoatCryptoService {
   }
 
   // Prepares a 32-byte Uint8List key from UTF-8 string
+  static String generateAutoKey() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%*';
+    final rand = enc.IV.fromSecureRandom(32).bytes;
+    return List.generate(32, (i) => chars[rand[i] % chars.length]).join();
+  }
   Uint8List _getKeyBytes() {
     final raw = utf8.encode(_presharedKey);
     final keyBytes = Uint8List(32);

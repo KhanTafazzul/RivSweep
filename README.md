@@ -25,6 +25,39 @@
 
 ---
 
+## 🎬 RivSweep GCS — Launch Film Showcase
+
+<p align="center">
+  <a href="design/media/rivsweep-launch.mp4" title="Click to watch full 70s 1080p 60fps launch video with audio">
+    <img src="design/media/rivsweep-launch-preview.webp" alt="RivSweep GCS Launch Video Preview — Windows Desktop, Android Tablet & Phone" width="920"/>
+  </a>
+  <br/>
+  <sub>
+    <b>Liquid Glass Cross-Platform GCS</b> (Windows Desktop • Android Tablet • Android Phone) • River-Aware A* Routing • Dual-Thumb Orbs • USB Auto-Flash &amp; Wireless Wi-Fi OTA
+  </sub>
+  <br/><br/>
+  <a href="design/media/rivsweep-launch.mp4">
+    <img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20Full%2070s%20Launch%20Video-1080p%20%40%2060fps%20(with%20Audio)-38BDF8?style=for-the-badge" alt="Watch Full 70s Launch Video"/>
+  </a>
+  &nbsp;
+  <a href="https://github.com/KhanTafazzul/RivSweep/raw/main/design/media/rivsweep-launch.mp4">
+    <img src="https://img.shields.io/badge/Download-MP4%20(8.2%20MB)-30D158?style=for-the-badge" alt="Download MP4"/>
+  </a>
+</p>
+
+<details>
+<summary>Direct HTML5 Video Player (supported in local Markdown viewers &amp; compatible browsers)</summary>
+
+<p align="center">
+  <video src="design/media/rivsweep-launch.mp4" poster="design/media/rivsweep-launch-poster.jpg" controls preload="metadata" width="920">
+    Your Markdown viewer does not support inline HTML5 video. <a href="design/media/rivsweep-launch.mp4">Open <code>rivsweep-launch.mp4</code> directly</a>.
+  </video>
+</p>
+
+</details>
+
+---
+
 ## 🚀 Releases & Downloads
 
 | Version | Release Highlights | GCS Windows App | Android APK | ESP32 Firmware |

@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 
 import 'providers/boat_provider.dart';
 import 'providers/mission_provider.dart';
-import 'services/database_service.dart';
 import 'screens/splash_screen.dart';
+import 'services/database_service.dart';
+import 'widgets/liquid_glass.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  DatabaseService.instance.ensurePlatformInitializedSync();
 
   // Catch synchronous and framework build errors
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -24,18 +26,18 @@ void main() async {
 
   ErrorWidget.builder = (FlutterErrorDetails details) {
     return Material(
-      color: const Color(0xFF0F172A),
+      color: LiquidGlassTheme.glassCanvasBg,
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 600, maxHeight: 400),
           margin: const EdgeInsets.all(24),
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E293B),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.redAccent.withOpacity(0.5), width: 1.5),
+            color: const Color(0x520C121A),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: LiquidGlassTheme.accentCoralDanger.withOpacity(0.55), width: 1.3),
             boxShadow: const [
-              BoxShadow(color: Colors.black54, blurRadius: 20, offset: Offset(0, 10)),
+              BoxShadow(color: Colors.black54, blurRadius: 24, offset: Offset(0, 10)),
             ],
           ),
           child: Column(
@@ -44,14 +46,17 @@ void main() async {
             children: [
               const Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 28),
+                  Icon(Icons.warning_amber_rounded, color: LiquidGlassTheme.accentCoralDanger, size: 26),
                   SizedBox(width: 10),
-                  Text(
-                    'RivSweep UI Render Notice',
-                    style: TextStyle(
-                      color: Colors.redAccent,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      'RivSweep UI Render Notice',
+                      style: TextStyle(
+                        color: LiquidGlassTheme.accentCoralDanger,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -74,7 +79,7 @@ void main() async {
                       SelectableText(
                         details.stack?.toString() ?? '',
                         style: const TextStyle(
-                          color: Color(0xFF94A3B8),
+                          color: LiquidGlassTheme.textMuted,
                           fontSize: 10,
                           fontFamily: 'monospace',
                         ),
@@ -90,13 +95,8 @@ void main() async {
     );
   };
 
-  try {
-    // Initialize SQLite (supports Windows/Linux/macOS FFI + Android native)
-    await DatabaseService.instance.init();
-  } catch (e) {
-    debugPrint('Database init error: $e');
-  }
-
+  // Non-blocking launch: SplashScreen renders Frame 1 immediately while
+  // SQLite, Release Cache, River Router, and Geolocator boot asynchronously.
   runApp(const RiverBoatApp());
 }
 
@@ -115,29 +115,17 @@ class RiverBoatApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           brightness: Brightness.dark,
-          scaffoldBackgroundColor: const Color(0xFF101316),
-          primaryColor: const Color(0xFF7FA688),
+          scaffoldBackgroundColor: LiquidGlassTheme.glassCanvasBg,
+          primaryColor: LiquidGlassTheme.accentRiverOlive,
           colorScheme: const ColorScheme.dark(
-            primary: Color(0xFF7FA688),
-            secondary: Color(0xFF4DD0E1),
-            surface: Color(0xFF181C20),
-            error: Color(0xFFFF5252),
-          ),
-          cardTheme: CardThemeData(
-            color: const Color(0xFF181C20),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: const BorderSide(color: Color(0xFF252B32), width: 1),
-            ),
-          ),
-          sliderTheme: const SliderThemeData(
-            trackHeight: 3,
-            thumbShape: RoundSliderThumbShape(enabledThumbRadius: 7),
+            primary: LiquidGlassTheme.accentRiverOlive,
+            secondary: LiquidGlassTheme.accentCyanNav,
+            surface: Color(0xFF0C121A),
+            error: LiquidGlassTheme.accentCoralDanger,
           ),
           fontFamily: 'Roboto',
         ),
-        home: const SplashScreen(),
+        home: const LiquidGlassSplashScreen(),
       ),
     );
   }

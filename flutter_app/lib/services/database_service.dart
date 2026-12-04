@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
@@ -13,21 +15,40 @@ import '../models/flow_vector.dart';
 class DatabaseService {
   static final DatabaseService instance = DatabaseService._internal();
   Database? _database;
+  Future<Database>? _openingDbFuture;
+  Future<void>? _initFuture;
+  bool _initialized = false;
+  final Map<String, String> _settingsCache = {};
+  bool _settingsFileLoaded = false;
 
   DatabaseService._internal();
 
-  Future<void> init() async {
-    if (!kIsWeb) {
-      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-        sqfliteFfiInit();
-        databaseFactory = databaseFactoryFfi;
-      }
+  static bool get _isTestEnv =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Synchronous FFI setup safe to call at the very start of main().
+  void ensurePlatformInitializedSync() {
+    if (_isTestEnv || kIsWeb) return;
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
     }
+  }
+
+  Future<void> init() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _performInit();
+  }
+
+  Future<void> _performInit() async {
+    ensurePlatformInitializedSync();
+    await _loadSettingsMirror();
+    _initialized = true;
   }
 
   Future<Database> get database async {
     if (_database != null) return _database!;
-    _database = await _initDatabase();
+    _database = await (_openingDbFuture ??= _initDatabase());
     return _database!;
   }
 
@@ -51,6 +72,7 @@ class DatabaseService {
   }
 
   Future<Database> _initDatabase() async {
+    ensurePlatformInitializedSync();
     final dirPath = await _getStorageDirectory();
     final dbPath = p.join(dirPath, 'river_boat_logs.db');
 
@@ -86,6 +108,13 @@ class DatabaseService {
             speed_mps REAL NOT NULL,
             bearing_deg REAL NOT NULL,
             timestamp TEXT NOT NULL
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
           )
         ''');
       },
@@ -240,7 +269,56 @@ class DatabaseService {
     }
   }
 
+  Future<File?> _getSettingsMirrorFile() async {
+    if (kIsWeb || _isTestEnv) return null;
+    try {
+      final dirPath = await _getStorageDirectory();
+      return File(p.join(dirPath, 'rivsweep_settings.json'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadSettingsMirror() async {
+    if (_settingsFileLoaded || _isTestEnv || kIsWeb) return;
+    _settingsFileLoaded = true;
+    try {
+      final file = await _getSettingsMirrorFile();
+      if (file != null && await file.exists()) {
+        final raw = await file.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k != null && v != null) {
+              _settingsCache.putIfAbsent(k.toString(), () => v.toString());
+            }
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _writeSettingsMirror() async {
+    if (_isTestEnv || kIsWeb) return;
+    try {
+      final file = await _getSettingsMirrorFile();
+      if (file == null) return;
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(_settingsCache), flush: true);
+      if (await file.exists()) {
+        await file.delete();
+      }
+      await tmp.rename(file.path);
+    } catch (_) {}
+  }
+
   Future<void> saveSetting(String key, String value) async {
+    _settingsCache[key] = value;
+    await init();
+    try {
+      await _writeSettingsMirror();
+    } catch (_) {}
+    if (_isTestEnv) return;
     try {
       final db = await safeDatabase;
       if (db == null) return;
@@ -259,25 +337,34 @@ class DatabaseService {
   }
 
   Future<String?> getSetting(String key) async {
+    await init();
+    if (_isTestEnv) return _settingsCache[key];
     try {
       final db = await safeDatabase;
-      if (db == null) return null;
-      await db.execute('''
-        CREATE TABLE IF NOT EXISTS app_settings (
-          key TEXT PRIMARY KEY,
-          value TEXT NOT NULL
-        )
-      ''');
-      final res = await db.query(
-        'app_settings',
-        where: 'key = ?',
-        whereArgs: [key],
-        limit: 1,
-      );
-      if (res.isNotEmpty) {
-        return res.first['value'] as String?;
+      if (db != null) {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+          )
+        ''');
+        final res = await db.query(
+          'app_settings',
+          where: 'key = ?',
+          whereArgs: [key],
+          limit: 1,
+        );
+        if (res.isNotEmpty) {
+          final val = res.first['value'] as String?;
+          if (val != null) {
+            _settingsCache[key] = val;
+            return val;
+          }
+        }
       }
     } catch (_) {}
+    final cached = _settingsCache[key];
+    if (cached != null) return cached;
     return null;
   }
 }

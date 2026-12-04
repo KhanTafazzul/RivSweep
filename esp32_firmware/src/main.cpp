@@ -3,53 +3,134 @@
 #include <WebSocketsServer.h>
 #include <WebServer.h>
 #include <Update.h>
+#include <Preferences.h>
 #include <ArduinoJson.h>
+#include <esp_ota_ops.h>
 
 #include "config.h"
 #include "crypto.h"
 #include "sensors.h"
 #include "navigation.h"
+#include "display_ui.h"
 
 // Instantiate Global Subsystems
 BoatCrypto crypto;
 BoatSensors sensors;
 BoatNavigation nav;
+Preferences prefs;
 WebSocketsServer webSocket(WS_PORT);
 WebServer server(80);
 
-// Telemetry Timing State
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+BoatDisplayUI displayUi;
+#endif
+
+// Runtime NVS Identity & Owner Profile
+String g_boatName = DEFAULT_BOAT_NAME;
+String g_softApSsid = AP_SSID;
+String g_softApPass = AP_PASS;
+String g_ownerName = DEFAULT_OWNER_NAME;
+String g_ownerMobile = DEFAULT_OWNER_MOBILE;
+String g_ownerWhatsapp = DEFAULT_OWNER_WA;
+String g_ownerInstagram = DEFAULT_OWNER_IG;
+String g_ownerEmail = DEFAULT_OWNER_EMAIL;
+
+// Dual Serial Line Buffer & Telemetry Timing
+String serialLineBuffer = "";
 unsigned long lastTelemetryTime = 0;
 unsigned long telemetryInterval = TELEMETRY_NORMAL_MS;
+unsigned long bootTimestampMs = 0;
+bool otaConfirmedValid = false;
 
 // Forward Declarations
 void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length);
 void processCommand(const String& jsonStr);
+void pollSerialCommands();
 void broadcastTelemetry();
 void setupOtaServer();
+void loadNvsProfile();
+void applySoftAp();
+void checkOtaRollbackWatchdog();
 
-void setup() {
-    Serial.begin(115200);
-    delay(500);
-    Serial.println("\n[ESP32] Initializing Autonomous River-Cleaning Boat Controller...");
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+void onDisplayTouchAction(const char* action) {
+    if (strcmp(action, "STOP") == 0) {
+        nav.setMode(MODE_STOP);
+    } else if (strcmp(action, "RTH") == 0) {
+        nav.setMode(MODE_RTH);
+    } else if (strcmp(action, "ANCHOR") == 0) {
+        nav.setMode(MODE_ANCHOR);
+    } else if (strcmp(action, "CONVEYOR") == 0) {
+        int next = (nav.getConveyorState() == 1) ? 0 : 1;
+        nav.setConveyor(next);
+    }
+}
+#endif
 
-    // 1. Initialize Subsystems
-    sensors.begin();
-    nav.begin();
+void loadNvsProfile() {
+    prefs.begin("rivsweep", false);
+    g_boatName = prefs.getString("boat_name", DEFAULT_BOAT_NAME);
+    g_softApSsid = prefs.getString("ssid", AP_SSID);
+    g_softApPass = prefs.getString("pass", AP_PASS);
+    String savedPsk = prefs.getString("psk", AES_PRE_SHARED_KEY);
+    if (savedPsk.length() > 0) {
+        crypto.setKey(savedPsk.c_str());
+    }
+    g_ownerName = prefs.getString("owner_name", DEFAULT_OWNER_NAME);
+    g_ownerMobile = prefs.getString("owner_mob", DEFAULT_OWNER_MOBILE);
+    g_ownerWhatsapp = prefs.getString("owner_wa", DEFAULT_OWNER_WA);
+    g_ownerInstagram = prefs.getString("owner_ig", DEFAULT_OWNER_IG);
+    g_ownerEmail = prefs.getString("owner_email", DEFAULT_OWNER_EMAIL);
+}
 
-    // 2. Configure Wi-Fi SoftAP
+void applySoftAp() {
     IPAddress local_ip(192, 168, 4, 1);
     IPAddress gateway(192, 168, 4, 1);
     IPAddress subnet(255, 255, 255, 0);
 
     WiFi.mode(WIFI_AP);
     WiFi.softAPConfig(local_ip, gateway, subnet);
-    bool apStarted = WiFi.softAP(AP_SSID, AP_PASS, AP_CHANNEL, 0, AP_MAX_CONN);
-
+    bool apStarted = WiFi.softAP(g_softApSsid.c_str(), g_softApPass.c_str(), AP_CHANNEL, 0, AP_MAX_CONN);
     if (apStarted) {
-        Serial.printf("[WIFI] SoftAP '%s' active at %s:%d\n", AP_SSID, WiFi.softAPIP().toString().c_str(), WS_PORT);
+        Serial.printf("[WIFI] SoftAP '%s' active at %s:%d\n",
+                      g_softApSsid.c_str(), WiFi.softAPIP().toString().c_str(), WS_PORT);
     } else {
         Serial.println("[WIFI ERROR] Failed to start SoftAP");
     }
+}
+
+void setup() {
+    Serial.begin(115200);
+    bootTimestampMs = millis();
+    delay(400);
+    Serial.println("\n[ESP32] Initializing Autonomous River-Cleaning Boat Controller...");
+
+    loadNvsProfile();
+
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    esp_ota_img_states_t otaState = ESP_OTA_IMG_UNDEFINED;
+    if (running && esp_ota_get_state_partition(running, &otaState) == ESP_OK) {
+        Serial.printf("[BOOT_CHECK] Active slot '%s' FW v%s (ota_state=%d)\n",
+                      running->label, FIRMWARE_VERSION, (int)otaState);
+        if (otaState != ESP_OTA_IMG_PENDING_VERIFY) {
+            otaConfirmedValid = true;
+        }
+    } else {
+        Serial.printf("[BOOT_CHECK] Boot FW v%s ready (boat=%s)\n",
+                      FIRMWARE_VERSION, g_boatName.c_str());
+        otaConfirmedValid = true;
+    }
+
+    // 1. Initialize Subsystems
+    sensors.begin();
+    nav.begin();
+
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+    displayUi.begin();
+#endif
+
+    // 2. Configure Wi-Fi SoftAP
+    applySoftAp();
 
     // 3. Initialize WebSocket Server
     webSocket.begin();
@@ -60,10 +141,21 @@ void setup() {
     setupOtaServer();
 }
 
+void checkOtaRollbackWatchdog() {
+    if (otaConfirmedValid) return;
+    if (millis() - bootTimestampMs >= 15000UL) {
+        esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+        otaConfirmedValid = true;
+        Serial.printf("[BOOT_CHECK] 15s watchdog passed (mark_valid=%d)\n", (int)err);
+    }
+}
+
 void loop() {
-    // 1. Service WebSocket Network Engine & HTTP OTA Server
+    // 1. Service USB Serial JSON Bridge, WebSocket Engine & HTTP OTA Server
+    pollSerialCommands();
     webSocket.loop();
     server.handleClient();
+    checkOtaRollbackWatchdog();
 
     // 2. Sample Sensors (GPS serial, IMU delta integration, ADC channels, lighting & hazard failsafes)
     sensors.update(nav.isSignalLost(), nav.isBrakingActive());
@@ -71,11 +163,61 @@ void loop() {
     // 3. Step Deterministic Navigation & Failsafe Controller (PID, RTH, Anchor)
     nav.update();
 
-    // 4. Periodic Broadcast of Encrypted Telemetry Packet
+    // 4. Periodic Broadcast of Telemetry Packet over USB Serial + WebSocket
     unsigned long now = millis();
     if (now - lastTelemetryTime >= telemetryInterval) {
         lastTelemetryTime = now;
         broadcastTelemetry();
+    }
+
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+    DisplaySnapshot snap{
+        g_boatName,
+        g_softApSsid,
+        String(nav.getModeString()),
+        String(nav.getRthStage()),
+        String(FIRMWARE_VERSION),
+        nav.getRthSeq(),
+        (int)webSocket.connectedClients(),
+        sensors.hasGpsFix(),
+        sensors.hasGpsFix() ? sensors.getLat() : 0.0,
+        sensors.hasGpsFix() ? sensors.getLng() : 0.0,
+        nav.getDistanceToHome(),
+        sensors.getSpeed(),
+        sensors.getYaw(),
+        sensors.getTurbidity(),
+        sensors.getBatteryPct(),
+        sensors.getBatteryV(),
+        sensors.getDriverTemp(),
+        sensors.isThermalThrottling(),
+        sensors.areHeadlightsOn(),
+        nav.getConveyorState(),
+        nav.isLimitEnabled(),
+        nav.isLimitTriggered(),
+        g_ownerName,
+        g_ownerMobile,
+        g_ownerWhatsapp,
+        g_ownerInstagram,
+        g_ownerEmail
+    };
+    displayUi.update(snap, onDisplayTouchAction);
+#endif
+}
+
+void pollSerialCommands() {
+    while (Serial.available() > 0) {
+        char ch = (char)Serial.read();
+        if (ch == '\r') continue;
+        if (ch == '\n') {
+            String trimmed = serialLineBuffer;
+            serialLineBuffer = "";
+            trimmed.trim();
+            if (trimmed.startsWith("{")) {
+                processCommand(trimmed);
+            }
+        } else if (serialLineBuffer.length() < 1536) {
+            serialLineBuffer += ch;
+        }
     }
 }
 
@@ -88,7 +230,6 @@ void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t 
         case WStype_CONNECTED: {
             IPAddress ip = webSocket.remoteIP(num);
             Serial.printf("[WS] Client [%u] Connected from %s\n", num, ip.toString().c_str());
-            // Immediately feed heartbeat so boat doesn't trigger failsafe during handshake
             nav.feedHeartbeat();
             break;
         }
@@ -108,7 +249,7 @@ void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t 
 }
 
 void processCommand(const String& jsonStr) {
-    StaticJsonDocument<1024> doc;
+    StaticJsonDocument<1536> doc;
     DeserializationError error = deserializeJson(doc, jsonStr);
     if (error) {
         Serial.printf("[JSON] Parse error: %s\n", error.c_str());
@@ -124,12 +265,98 @@ void processCommand(const String& jsonStr) {
         return;
     }
 
-    // Manual Drive Command: {"cmd":"manual","left":200,"right":-200}
+    // Manual Drive (Raw PWM): {"cmd":"manual","left":200,"right":-200}
     if (strcmp(cmd, "manual") == 0) {
         nav.feedHeartbeat();
         int left = doc["left"] | 0;
         int right = doc["right"] | 0;
         nav.setManualDrive(left, right);
+        return;
+    }
+
+    // Normalized Drive Alias: {"cmd":"drive","x":0.0,"y":-1.0}
+    if (strcmp(cmd, "drive") == 0) {
+        nav.feedHeartbeat();
+        float x = doc["x"] | 0.0f;
+        float y = doc["y"] | 0.0f;
+        int left = constrain((int)((-y + x) * 255.0f), -255, 255);
+        int right = constrain((int)((-y - x) * 255.0f), -255, 255);
+        nav.setManualDrive(left, right);
+        return;
+    }
+
+    // Provision Boat NVS Identity, SoftAP & Owner About Page (USB / Wi-Fi)
+    if (strcmp(cmd, "provision_boat") == 0 || strcmp(cmd, "set_nvs") == 0) {
+        bool apChanged = false;
+        const char* bName = doc["boat_name"] | (doc["name"] | "");
+        if (strlen(bName) > 0) {
+            g_boatName = String(bName);
+            prefs.putString("boat_name", g_boatName);
+        }
+        const char* nextSsid = doc["ssid"] | "";
+        if (strlen(nextSsid) > 0 && String(nextSsid) != g_softApSsid) {
+            g_softApSsid = String(nextSsid);
+            prefs.putString("ssid", g_softApSsid);
+            apChanged = true;
+        }
+        const char* nextPass = doc["pass"] | "";
+        if (strlen(nextPass) >= 8 && String(nextPass) != g_softApPass) {
+            g_softApPass = String(nextPass);
+            prefs.putString("pass", g_softApPass);
+            apChanged = true;
+        }
+        const char* nextPsk = doc["psk"] | "";
+        if (strlen(nextPsk) > 0) {
+            prefs.putString("psk", String(nextPsk));
+            crypto.setKey(nextPsk);
+        }
+        const char* oName = doc["owner_name"] | "";
+        if (strlen(oName) > 0) {
+            g_ownerName = String(oName);
+            prefs.putString("owner_name", g_ownerName);
+        }
+        const char* oMob = doc["owner_mobile"] | "";
+        if (strlen(oMob) > 0) {
+            g_ownerMobile = String(oMob);
+            prefs.putString("owner_mob", g_ownerMobile);
+        }
+        const char* oWa = doc["owner_whatsapp"] | "";
+        if (strlen(oWa) > 0) {
+            g_ownerWhatsapp = String(oWa);
+            prefs.putString("owner_wa", g_ownerWhatsapp);
+        }
+        const char* oIg = doc["owner_instagram"] | "";
+        if (strlen(oIg) > 0) {
+            g_ownerInstagram = String(oIg);
+            prefs.putString("owner_ig", g_ownerInstagram);
+        }
+        const char* oEmail = doc["owner_email"] | "";
+        if (strlen(oEmail) > 0) {
+            g_ownerEmail = String(oEmail);
+            prefs.putString("owner_email", g_ownerEmail);
+        }
+
+        if (apChanged) {
+            applySoftAp();
+        }
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+        displayUi.invalidate();
+#endif
+        Serial.printf("[BOOT_CHECK] Provisioned '%s' (AP=%s)\n",
+                      g_boatName.c_str(), g_softApSsid.c_str());
+        return;
+    }
+
+    // Rename Boat Live: {"cmd":"set_boat_name","boat_name":"RivSweep-02"}
+    if (strcmp(cmd, "set_boat_name") == 0 || strcmp(cmd, "set_name") == 0) {
+        const char* bName = doc["boat_name"] | (doc["name"] | "");
+        if (strlen(bName) > 0) {
+            g_boatName = String(bName);
+            prefs.putString("boat_name", g_boatName);
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+            displayUi.invalidate();
+#endif
+        }
         return;
     }
 
@@ -158,14 +385,14 @@ void processCommand(const String& jsonStr) {
         return;
     }
 
-    // Sync RTH Reverse Route: {"cmd":"sync_rth_route","seq":14,"pts":[[26.8598,80.9542],[26.8595,80.9538]]}
+    // Sync RTH Reverse Route: {"cmd":"sync_rth_route","seq":14,"pts":[[26.8598,80.9542],...]}
     if (strcmp(cmd, "sync_rth_route") == 0) {
         int seq = doc["seq"] | 0;
         JsonArray ptsArray = doc["pts"].as<JsonArray>();
         int count = ptsArray.size();
-        GpsCoord pts[25];
+        GpsCoord pts[MAX_SYNCED_WAYPOINTS];
         int validCount = 0;
-        for (int i = 0; i < count && i < 25; i++) {
+        for (int i = 0; i < count && i < MAX_SYNCED_WAYPOINTS; i++) {
             JsonArray coord = ptsArray[i].as<JsonArray>();
             if (coord.size() >= 2) {
                 double lat = coord[0];
@@ -225,12 +452,8 @@ void processCommand(const String& jsonStr) {
 }
 
 void broadcastTelemetry() {
-    // Only broadcast if at least 1 WebSocket client is connected
-    if (webSocket.connectedClients() == 0) {
-        return;
-    }
-
-    StaticJsonDocument<768> doc;
+    StaticJsonDocument<896> doc;
+    doc["boat_name"]        = g_boatName;
     doc["lat"]              = sensors.hasGpsFix() ? sensors.getLat() : 0.0;
     doc["lng"]              = sensors.hasGpsFix() ? sensors.getLng() : 0.0;
     doc["gps_fix"]          = sensors.hasGpsFix();
@@ -262,8 +485,14 @@ void broadcastTelemetry() {
     String jsonStr;
     serializeJson(doc, jsonStr);
 
-    String framePayload = crypto.encryptMessage(jsonStr);
-    webSocket.broadcastTXT(framePayload);
+    // 1. Always emit plaintext JSON over USB Serial bridge (115200 baud)
+    Serial.println(jsonStr);
+
+    // 2. Broadcast encrypted over WebSocket only when clients are connected
+    if (webSocket.connectedClients() > 0) {
+        String framePayload = crypto.encryptMessage(jsonStr);
+        webSocket.broadcastTXT(framePayload);
+    }
 }
 
 void setupOtaServer() {
@@ -271,7 +500,15 @@ void setupOtaServer() {
     server.on("/version", HTTP_GET, []() {
         StaticJsonDocument<256> doc;
         doc["fw_ver"] = FIRMWARE_VERSION;
-        doc["board"] = "esp32";
+        doc["boat_name"] = g_boatName;
+        doc["board"] =
+#if defined(DISPLAY_7INCH)
+            "esp32-7inch";
+#elif defined(DISPLAY_4INCH)
+            "esp32-4inch";
+#else
+            "esp32";
+#endif
         doc["free_sketch_space"] = ESP.getFreeSketchSpace();
         String resp;
         serializeJson(doc, resp);
@@ -292,7 +529,6 @@ void setupOtaServer() {
         HTTPUpload& upload = server.upload();
         if (upload.status == UPLOAD_FILE_START) {
             Serial.printf("[OTA] Update Start: %s\n", upload.filename.c_str());
-            // Safety Interlock: Cut motors to STOP immediately so propellers never spin unattended during update
             nav.setMode(MODE_STOP);
             if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
                 Update.printError(Serial);
