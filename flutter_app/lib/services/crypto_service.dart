@@ -31,6 +31,27 @@ class BoatCryptoService {
     final rand = enc.IV.fromSecureRandom(32).bytes;
     return List.generate(32, (i) => chars[rand[i] % chars.length]).join();
   }
+
+  /// Generates a per-boat 12-character SoftAP WPA2 passphrase at setup (Part F2).
+  static String generateSoftApPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    final rand = enc.IV.fromSecureRandom(12).bytes;
+    return 'RS-${List.generate(10, (i) => chars[rand[i] % chars.length]).join()}';
+  }
+
+  /// Masks a phone number for operator UI display (e.g., 8423128491 -> 84XXXX8491) (Part C8).
+  static String maskPhoneNumber(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty) return 'Not set';
+    if (cleaned.length <= 4) return 'XXXX';
+    if (cleaned.length <= 6) {
+      return '${cleaned.substring(0, 1)}XXXX${cleaned.substring(cleaned.length - 2)}';
+    }
+    final prefix = cleaned.substring(0, 2);
+    final suffix = cleaned.substring(cleaned.length - 4);
+    return '$prefix${'X' * (cleaned.length - 6)}$suffix';
+  }
+
   Uint8List _getKeyBytes() {
     final raw = utf8.encode(_presharedKey);
     final keyBytes = Uint8List(32);
@@ -60,8 +81,8 @@ class BoatCryptoService {
       combined.setRange(iv.bytes.length, combined.length, encrypted.bytes);
 
       return base64.encode(combined);
-    } catch (e) {
-      print('[CRYPTO] Encryption error: $e');
+    } catch (_) {
+      // Never log sensitive plaintext/key material (Part F4)
       return plainText;
     }
   }
@@ -96,8 +117,8 @@ class BoatCryptoService {
       final encryptedObj = enc.Encrypted(cipherBytes);
       final decrypted = encrypter.decrypt(encryptedObj, iv: iv);
       return decrypted;
-    } catch (e) {
-      print('[CRYPTO] Decryption error: $e');
+    } catch (_) {
+      // Never log ciphertext/key material (Part F4)
       return payload;
     }
   }

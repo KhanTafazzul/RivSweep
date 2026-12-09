@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:river_boat_controller/models/telemetry.dart';
 import 'package:river_boat_controller/providers/boat_provider.dart';
 import 'package:river_boat_controller/providers/mission_provider.dart';
 import 'package:river_boat_controller/screens/connection_page.dart';
@@ -13,6 +14,7 @@ import 'package:river_boat_controller/screens/operator_guide_page.dart';
 import 'package:river_boat_controller/screens/rth_route_test_page.dart';
 import 'package:river_boat_controller/screens/splash_screen.dart';
 import 'package:river_boat_controller/screens/tablet_layout.dart';
+import 'package:river_boat_controller/services/websocket_service.dart';
 import 'package:river_boat_controller/widgets/map_view.dart';
 
 Widget _wrapWithProviders(Widget child, {Size? size}) {
@@ -148,7 +150,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 260));
     expect(find.byType(ConnectionPage), findsOneWidget);
     expect(find.byType(RiverMapView), findsOneWidget);
-    expect(find.text('AES-256-CBC Link Security • Automatic'), findsOneWidget);
+    expect(find.text('Link encrypted'), findsOneWidget);
 
     // Close ConnectionPage
     await tester.tap(find.byIcon(Icons.close_rounded));
@@ -157,16 +159,16 @@ void main() {
     await tester.pump();
     expect(find.byType(ConnectionPage), findsNothing);
 
-    // Open 3-Card EspFirmwareCenterPage via FIRMWARE segment -> RiverMapView remains rendered below
+    // Switch to inline FIRMWARE panel inside HomeScreen dock (Part C1, C2) -> RiverMapView remains rendered below
     await tester.tap(find.text('FIRMWARE'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 260));
-    expect(find.byType(EspFirmwareCenterPage), findsOneWidget);
+    expect(find.byType(EspFirmwareCenterPanel), findsOneWidget);
     expect(find.byType(RiverMapView), findsOneWidget);
-    expect(find.text('TARGET BOAT & CONNECTION'), findsOneWidget);
+    expect(find.text('TARGET & HARDWARE EDITION'), findsOneWidget);
     expect(find.text('Standard ESP32'), findsOneWidget);
-    expect(find.text('4" Touch Display'), findsOneWidget);
-    expect(find.text('7" Touch Display'), findsOneWidget);
+    expect(find.text('4-inch touch'), findsOneWidget);
+    expect(find.text('7-inch touch'), findsOneWidget);
     expect(find.text('SELECT OPTION'), findsNothing);
     expect(find.textContaining('LOCAL'), findsNothing);
     expect(find.textContaining('GROUP 3'), findsNothing);
@@ -175,6 +177,12 @@ void main() {
 
   test('BoatProvider sendManualDrive never drops (0,0) release within 80ms throttle', () {
     final boat = BoatProvider();
+    boat.setConnectionStateForTest(
+      status: ConnectionStatus.connected,
+      telemetry: TelemetryData.initial(),
+      lastTelemetryAt: DateTime.now(),
+    );
+    boat.arm();
     boat.sendManualDrive(0.0, -1.0);
     expect(boat.leftMotorPwm, greaterThan(0));
     expect(boat.rightMotorPwm, greaterThan(0));
@@ -189,6 +197,11 @@ void main() {
   test('BoatProvider and MissionProvider persist & restore settings across restarts', () async {
     final boat1 = BoatProvider();
     final mission1 = MissionProvider();
+    boat1.setConnectionStateForTest(
+      status: ConnectionStatus.connected,
+      telemetry: TelemetryData.initial(),
+      lastTelemetryAt: DateTime.now(),
+    );
 
     boat1.setBoatName('RivSweep-Test07');
     boat1.setSpeedLimit(0.65);

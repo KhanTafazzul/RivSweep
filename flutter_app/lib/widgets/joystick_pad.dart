@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,12 +9,16 @@ class LiquidGlassJoystick extends StatefulWidget {
   final double size;
   final Function(double x, double y) onDirectionChanged;
   final VoidCallback? onReleased;
+  final bool isDisabled;
+  final String? disabledReason;
 
   const LiquidGlassJoystick({
     super.key,
     this.size = 156.0,
     required this.onDirectionChanged,
     this.onReleased,
+    this.isDisabled = false,
+    this.disabledReason,
   });
 
   @override
@@ -23,34 +28,72 @@ class LiquidGlassJoystick extends StatefulWidget {
 class _LiquidGlassJoystickState extends State<LiquidGlassJoystick> {
   Offset _knobPosition = Offset.zero;
   bool _isActive = false;
+  double _lastNormX = 0.0;
+  double _lastNormY = 0.0;
+  Timer? _keepaliveTimer;
+
+  @override
+  void didUpdateWidget(covariant LiquidGlassJoystick oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isDisabled && _isActive) {
+      _resetPosition();
+    }
+  }
+
+  @override
+  void dispose() {
+    _keepaliveTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startKeepalive() {
+    _keepaliveTimer?.cancel();
+    _keepaliveTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (_isActive && !widget.isDisabled) {
+        widget.onDirectionChanged(_lastNormX, _lastNormY);
+      } else {
+        _keepaliveTimer?.cancel();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final radius = widget.size / 2.0;
     final knobRadius = widget.size * 0.22;
-    final accent = _isActive
-        ? LiquidGlassTheme.accentRiverOlive
-        : LiquidGlassTheme.accentCyanNav;
+    final disabled = widget.isDisabled;
+    final accent = disabled
+        ? LiquidGlassTheme.textMuted
+        : (_isActive
+            ? LiquidGlassTheme.accentRiverOlive
+            : LiquidGlassTheme.accentCyanNav);
 
     return GestureDetector(
-      onPanStart: (details) {
-        HapticFeedback.lightImpact();
-        setState(() => _isActive = true);
-        _updatePosition(details.localPosition, radius);
-      },
-      onPanUpdate: (details) => _updatePosition(details.localPosition, radius),
-      onPanEnd: (_) => _resetPosition(),
-      onPanCancel: () => _resetPosition(),
-      child: LiquidGlassLens(
-        variant: LiquidGlassVariant.crystalOrb,
-        width: widget.size,
-        height: widget.size,
-        borderRadius: BorderRadius.circular(radius),
-        accentColor: _isActive ? LiquidGlassTheme.accentRiverOlive : null,
-        isPressed: _isActive,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
+      onPanStart: disabled
+          ? null
+          : (details) {
+              HapticFeedback.lightImpact();
+              setState(() => _isActive = true);
+              _updatePosition(details.localPosition, radius);
+              _startKeepalive();
+            },
+      onPanUpdate: disabled ? null : (details) => _updatePosition(details.localPosition, radius),
+      onPanEnd: disabled ? null : (_) => _resetPosition(),
+      onPanCancel: disabled ? null : () => _resetPosition(),
+      child: Opacity(
+        opacity: disabled ? 0.45 : 1.0,
+        child: LiquidGlassLens(
+          variant: LiquidGlassVariant.crystalOrb,
+          width: widget.size,
+          height: widget.size,
+          borderRadius: BorderRadius.circular(radius),
+          accentColor: disabled
+              ? Colors.white24
+              : (_isActive ? LiquidGlassTheme.accentRiverOlive : null),
+          isPressed: _isActive && !disabled,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
             // Inner concentric water-ring reticle
             Container(
               width: widget.size * 0.62,
@@ -126,7 +169,28 @@ class _LiquidGlassJoystickState extends State<LiquidGlassJoystick> {
                 ),
               ),
             ),
-          ],
+            if (disabled && widget.disabledReason != null)
+                Positioned(
+                  bottom: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC0F172A),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Text(
+                      widget.disabledReason!,
+                      style: const TextStyle(
+                        color: LiquidGlassTheme.textSecondary,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -146,12 +210,15 @@ class _LiquidGlassJoystickState extends State<LiquidGlassJoystick> {
       _knobPosition = clamped;
     });
 
-    final normX = (clamped.dx / maxTravel).clamp(-1.0, 1.0);
-    final normY = (clamped.dy / maxTravel).clamp(-1.0, 1.0);
-    widget.onDirectionChanged(normX, normY);
+    _lastNormX = (clamped.dx / maxTravel).clamp(-1.0, 1.0);
+    _lastNormY = (clamped.dy / maxTravel).clamp(-1.0, 1.0);
+    widget.onDirectionChanged(_lastNormX, _lastNormY);
   }
 
   void _resetPosition() {
+    _keepaliveTimer?.cancel();
+    _lastNormX = 0.0;
+    _lastNormY = 0.0;
     setState(() {
       _knobPosition = Offset.zero;
       _isActive = false;

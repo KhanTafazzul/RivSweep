@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
-import '../screens/esp_firmware_center_page.dart';
 import '../widgets/glass_control_dock.dart';
 import '../widgets/hud_pills.dart';
 import '../widgets/joystick_pad.dart';
@@ -43,22 +42,22 @@ class _TabletLayoutState extends State<TabletLayout> {
 
           // 2. Sliding Glass Safety Alert Banner
           HudSafetyAlertBanner(
-            top: topInset + 74,
+            top: topInset + 84,
             left: 96,
             right: _isInspectorOpen ? 360 : 12,
           ),
 
-          // 3. Top Floating Liquid Glass Capsule (Height 60px, Auto-Fit Non-Clipping)
+          // 3. Top Floating Liquid Glass Capsule (Lowered below transparent status bar, non-clipping)
           Positioned(
-            top: topInset + 8,
+            top: topInset + 14,
             left: 10,
             right: 10,
-            height: 60,
+            height: 62,
             child: LiquidGlassLens(
               variant: LiquidGlassVariant.frostedSheet,
               alignment: Alignment.center,
               borderRadius: LiquidGlassTheme.radiusCapsule,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 960;
@@ -87,6 +86,8 @@ class _TabletLayoutState extends State<TabletLayout> {
                       ),
                       DynamicRthPill(
                         isRthActive: boat.telemetry.mode == 'RTH',
+                        isDisabled: !boat.areDriveControlsEnabled,
+                        disabledReason: boat.controlDisabledReason,
                         onTap: () => boat.toggleRth(),
                         compact: true,
                       ),
@@ -94,19 +95,19 @@ class _TabletLayoutState extends State<TabletLayout> {
                       DynamicStopStartPill(
                         isStopped: boat.telemetry.mode == 'STOP',
                         isPaused: mission.missionStatus == MissionStatus.paused,
-                        onTap: () => boat.toggleStopStart(
-                          onResumeMission: () => mission.resumeMission(boat),
-                          onPauseMission: () => mission.pauseMission(boat),
-                        ),
+                        onTap: () {
+                          mission.pauseMission(boat);
+                          boat.emergencyStop();
+                        },
                         compact: true,
                       ),
                     ],
                   );
-                  if (constraints.maxWidth < 820) {
+                  if (constraints.maxWidth < 940) {
                     return FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.center,
-                      child: SizedBox(width: 820, child: row),
+                      child: SizedBox(width: 940, child: row),
                     );
                   }
                   return row;
@@ -118,7 +119,7 @@ class _TabletLayoutState extends State<TabletLayout> {
           // 4. Floating Left Glass Navigation Rail (4 Domains: DRIVE | MISSION | LOGS | FIRMWARE)
           Positioned(
             left: 10,
-            top: topInset + 78,
+            top: topInset + 86,
             bottom: 20,
             width: 76,
             child: LiquidGlassLens(
@@ -155,7 +156,7 @@ class _TabletLayoutState extends State<TabletLayout> {
           AnimatedPositioned(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
-            top: topInset + 78,
+            top: topInset + 86,
             bottom: 16,
             right: _isInspectorOpen ? 10 : -350,
             width: 340,
@@ -195,6 +196,10 @@ class _TabletLayoutState extends State<TabletLayout> {
               bottom: 24,
               child: LiquidGlassJoystick(
                 size: 156,
+                isDisabled: !boat.areDriveControlsEnabled || !boat.isArmed,
+                disabledReason: !boat.areDriveControlsEnabled
+                    ? (boat.controlDisabledReason ?? 'Not connected')
+                    : 'Tap ARMED to drive',
                 onDirectionChanged: (x, y) => boat.sendManualDrive(x, y),
               ),
             ),
@@ -209,7 +214,11 @@ class _TabletLayoutState extends State<TabletLayout> {
                     borderRadius: BorderRadius.circular(16),
                     activeColor: LiquidGlassTheme.accentRiverOlive,
                     isSelected: boat.telemetry.conveyor != 0,
-                    onTap: () => boat.cycleConveyor(),
+                    isDisabled: !boat.areDriveControlsEnabled,
+                    tooltip: boat.areDriveControlsEnabled
+                        ? 'Cycle conveyor (Forward / Stop conveyor / Reverse)'
+                        : (boat.controlDisabledReason ?? 'Not connected'),
+                    onTap: boat.areDriveControlsEnabled ? () => boat.cycleConveyor() : null,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -218,30 +227,55 @@ class _TabletLayoutState extends State<TabletLayout> {
                         Text(
                           boat.telemetry.conveyor == 1
                               ? 'CONVEYOR: FWD'
-                              : (boat.telemetry.conveyor == -1 ? 'CONVEYOR: REV' : 'CONVEYOR: STOP'),
+                              : (boat.telemetry.conveyor == -1 ? 'CONVEYOR: REV' : 'Stop conveyor'),
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.white),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 8),
-                  LiquidGlassButton(
-                    onTap: () => boat.toggleAnchor(),
-                    borderRadius: BorderRadius.circular(16),
-                    isSelected: boat.telemetry.mode == 'ANCHOR',
-                    activeColor: LiquidGlassTheme.accentAmberWarn,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
-                        const SizedBox(width: 6),
-                        Text(
-                          boat.telemetry.mode == 'ANCHOR' ? 'ANCHORED • RELEASE' : 'ANCHOR HOLD',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
-                        ),
-                      ],
+                  if (boat.telemetry.mode == 'ANCHOR')
+                    LiquidGlassHoldButton(
+                      borderRadius: BorderRadius.circular(16),
+                      accentColor: LiquidGlassTheme.accentAmberWarn,
+                      isDisabled: !boat.areDriveControlsEnabled,
+                      tooltip: boat.areDriveControlsEnabled
+                          ? 'Hold 1.5s to RELEASE ANCHOR'
+                          : (boat.controlDisabledReason ?? 'Not connected'),
+                      onConfirmed: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
+                          SizedBox(width: 6),
+                          Text(
+                            'HOLD TO RELEASE ANCHOR',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    LiquidGlassButton(
+                      onTap: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
+                      isDisabled: !boat.areDriveControlsEnabled,
+                      borderRadius: BorderRadius.circular(16),
+                      activeColor: LiquidGlassTheme.accentAmberWarn,
+                      tooltip: boat.areDriveControlsEnabled
+                          ? 'Engage anchor hold'
+                          : (boat.controlDisabledReason ?? 'Not connected'),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
+                          SizedBox(width: 6),
+                          Text(
+                            'ANCHOR HOLD',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -252,19 +286,16 @@ class _TabletLayoutState extends State<TabletLayout> {
   }
 
   Widget _navRailItem(int index, IconData icon, String label) {
-    final isSelected = _selectedTab == index && _isInspectorOpen && index != 3;
+    final isSelected = _selectedTab == index && _isInspectorOpen;
     return LiquidGlassButton(
       width: 62,
       padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
       borderRadius: BorderRadius.circular(14),
       isSelected: isSelected,
       activeColor: LiquidGlassTheme.accentRiverOlive,
+      tooltip: '$label Panel',
       onTap: () {
         HapticFeedback.lightImpact();
-        if (index == 3) {
-          EspFirmwareCenterPage.open(context);
-          return;
-        }
         setState(() {
           _selectedTab = index;
           _isInspectorOpen = true;

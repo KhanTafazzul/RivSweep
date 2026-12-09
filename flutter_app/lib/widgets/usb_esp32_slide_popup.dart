@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
 import '../services/board_detector_service.dart';
+import '../services/database_service.dart';
 import '../services/github_release_service.dart';
 import '../services/usb_flash_service.dart';
 import 'chip_variant_selector.dart';
@@ -401,6 +402,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
       }
 
       if (!mounted) return;
+      await DatabaseService.instance.saveSetting('has_wired_flashed_esp32', 'true');
       setState(() {
         _isConnectedDone = true;
         _progress = 1.0;
@@ -563,6 +565,59 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
                       compact: true,
                     ),
                     const SizedBox(height: 8),
+
+                    // Inline Hardware Edition Switcher (Standard / 4" Touch / 7" Touch)
+                    Builder(
+                      builder: (ctx) {
+                        final curTarget = ctx.watch<BoatProvider>().hardwareTarget;
+                        return Row(
+                          children: [
+                            for (final entry in const [
+                              (Esp32HardwareTarget.standard, 'Standard'),
+                              (Esp32HardwareTarget.display4Inch, '4" Touch'),
+                              (Esp32HardwareTarget.display7Inch, '7" Touch'),
+                            ])
+                              Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    right: entry.$1 == Esp32HardwareTarget.display7Inch ? 0 : 6,
+                                  ),
+                                  child: LiquidGlassButton(
+                                    height: 30,
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                    borderRadius: BorderRadius.circular(10),
+                                    isSelected: curTarget == entry.$1,
+                                    isDisabled: _isFlashing,
+                                    activeColor: LiquidGlassTheme.accentCyanNav,
+                                    onTap: _isFlashing
+                                        ? null
+                                        : () => ctx.read<BoatProvider>().setHardwareTarget(entry.$1),
+                                    child: Center(
+                                      child: Text(
+                                        entry.$2,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: curTarget == entry.$1 ? Colors.white : LiquidGlassTheme.textSecondary,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    DisplayProfileSelector(
+                      isDisabled: _isFlashing,
+                      compact: true,
+                    ),
+                    if (context.watch<BoatProvider>().hardwareTarget == Esp32HardwareTarget.display4Inch)
+                      const SizedBox(height: 8),
 
                     // Inline Editable Boat Name Glass Field
                     LiquidGlassInput(
@@ -763,7 +818,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
       return Align(
         alignment: Alignment.topCenter,
         child: Padding(
-          padding: const EdgeInsets.only(left: 12, right: 12, top: 76),
+          padding: EdgeInsets.only(left: 12, right: 12, top: mq.padding.top + 104),
           child: SizedBox(width: double.infinity, child: card),
         ),
       );
@@ -772,7 +827,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
     return Align(
       alignment: Alignment.topLeft,
       child: Padding(
-        padding: const EdgeInsets.only(left: 16, top: 82),
+        padding: EdgeInsets.only(left: 16, top: mq.padding.top + 86),
         child: SizedBox(width: 356, child: card),
       ),
     );

@@ -49,6 +49,76 @@ extension Esp32HardwareTargetExt on Esp32HardwareTarget {
   String get otaFileName => otaFileNameFor('esp32');
 }
 
+enum Esp32DisplayProfile {
+  auto,
+  guition4848S040,
+  makerfabs4Inch,
+  waveshare43Rgb,
+  wt32Sc01Plus,
+  spiSt7796,
+}
+
+extension Esp32DisplayProfileExt on Esp32DisplayProfile {
+  String get slug {
+    switch (this) {
+      case Esp32DisplayProfile.auto:
+        return 'auto';
+      case Esp32DisplayProfile.guition4848S040:
+        return 'guition_4848s040';
+      case Esp32DisplayProfile.makerfabs4Inch:
+        return 'makerfabs_4inch';
+      case Esp32DisplayProfile.waveshare43Rgb:
+        return 'waveshare_43_rgb';
+      case Esp32DisplayProfile.wt32Sc01Plus:
+        return 'wt32_sc01_plus';
+      case Esp32DisplayProfile.spiSt7796:
+        return 'spi_st7796';
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case Esp32DisplayProfile.auto:
+        return 'Auto-Detect (I2C Probe)';
+      case Esp32DisplayProfile.guition4848S040:
+        return 'Guition ESP32-4848S040 (4" 480x480)';
+      case Esp32DisplayProfile.makerfabs4Inch:
+        return 'Makerfabs 4.0" S3 Parallel RGB';
+      case Esp32DisplayProfile.waveshare43Rgb:
+        return 'Waveshare S3 Touch LCD (CH422G)';
+      case Esp32DisplayProfile.wt32Sc01Plus:
+        return 'WT32-SC01 Plus (8-bit Parallel)';
+      case Esp32DisplayProfile.spiSt7796:
+        return '4.0" SPI ST7796S + XPT2046';
+    }
+  }
+
+  String get badge {
+    switch (this) {
+      case Esp32DisplayProfile.auto:
+        return 'AUTO';
+      case Esp32DisplayProfile.guition4848S040:
+        return '4848S040';
+      case Esp32DisplayProfile.makerfabs4Inch:
+        return 'RGB-40';
+      case Esp32DisplayProfile.waveshare43Rgb:
+        return 'CH422G';
+      case Esp32DisplayProfile.wt32Sc01Plus:
+        return 'WT32+';
+      case Esp32DisplayProfile.spiSt7796:
+        return 'ST7796';
+    }
+  }
+
+  static Esp32DisplayProfile fromSlug(String? slug) {
+    final s = (slug ?? '').trim().toLowerCase();
+    for (final p in Esp32DisplayProfile.values) {
+      if (p.slug == s) return p;
+    }
+    return Esp32DisplayProfile.auto;
+  }
+}
+
 class GithubReleaseAsset {
   final String name;
   final String browserDownloadUrl;

@@ -33,6 +33,14 @@ class TelemetryData {
   final String variant;
   final int chipRev;
   final int flashMb;
+  final bool imuOk;
+  final bool gpsOk;
+  final bool battOk;
+  final bool tempOk;
+  final bool turbOk;
+  final String sensorErr;
+  final String displayDriver;
+  final String displayProfile;
 
   const TelemetryData({
     required this.lat,
@@ -67,7 +75,17 @@ class TelemetryData {
     this.variant = 'ESP32',
     this.chipRev = 0,
     this.flashMb = 4,
+    this.imuOk = true,
+    this.gpsOk = true,
+    this.battOk = true,
+    this.tempOk = true,
+    this.turbOk = true,
+    this.sensorErr = 'NONE',
+    this.displayDriver = 'none',
+    this.displayProfile = 'auto',
   });
+
+  bool get hasValidGpsCoord => gpsFix && (lat.abs() > 0.001 || lng.abs() > 0.001);
 
   factory TelemetryData.initial() {
     return TelemetryData(
@@ -136,6 +154,14 @@ class TelemetryData {
       variant: json['variant'] as String? ?? 'ESP32',
       chipRev: (json['rev'] as num?)?.toInt() ?? 0,
       flashMb: (json['flash_mb'] as num?)?.toInt() ?? 4,
+      imuOk: json['imu_ok'] as bool? ?? true,
+      gpsOk: json['gps_ok'] as bool? ?? true,
+      battOk: json['batt_ok'] as bool? ?? true,
+      tempOk: json['temp_ok'] as bool? ?? true,
+      turbOk: json['turb_ok'] as bool? ?? true,
+      sensorErr: json['sensor_err'] as String? ?? 'NONE',
+      displayDriver: json['display_driver'] as String? ?? 'none',
+      displayProfile: json['display_profile'] as String? ?? 'auto',
     );
   }
 
@@ -173,6 +199,14 @@ class TelemetryData {
       'variant': variant,
       'rev': chipRev,
       'flash_mb': flashMb,
+      'imu_ok': imuOk,
+      'gps_ok': gpsOk,
+      'batt_ok': battOk,
+      'temp_ok': tempOk,
+      'turb_ok': turbOk,
+      'sensor_err': sensorErr,
+      'display_driver': displayDriver,
+      'display_profile': displayProfile,
     };
   }
 
@@ -209,6 +243,14 @@ class TelemetryData {
     String? variant,
     int? chipRev,
     int? flashMb,
+    bool? imuOk,
+    bool? gpsOk,
+    bool? battOk,
+    bool? tempOk,
+    bool? turbOk,
+    String? sensorErr,
+    String? displayDriver,
+    String? displayProfile,
   }) {
     return TelemetryData(
       lat: lat ?? this.lat,
@@ -243,6 +285,14 @@ class TelemetryData {
       variant: variant ?? this.variant,
       chipRev: chipRev ?? this.chipRev,
       flashMb: flashMb ?? this.flashMb,
+      imuOk: imuOk ?? this.imuOk,
+      gpsOk: gpsOk ?? this.gpsOk,
+      battOk: battOk ?? this.battOk,
+      tempOk: tempOk ?? this.tempOk,
+      turbOk: turbOk ?? this.turbOk,
+      sensorErr: sensorErr ?? this.sensorErr,
+      displayDriver: displayDriver ?? this.displayDriver,
+      displayProfile: displayProfile ?? this.displayProfile,
     );
   }
 

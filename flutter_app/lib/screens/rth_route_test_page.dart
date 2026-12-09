@@ -51,6 +51,29 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
         _routePoints = [];
       }
     });
+
+    if (_homePoint != null &&
+        _boatPoint != null &&
+        mission.geofencePolygon.length < 3 &&
+        _routePoints.length <= 2) {
+      final midLat = (_homePoint!.latitude + _boatPoint!.latitude) / 2.0;
+      final midLng = (_homePoint!.longitude + _boatPoint!.longitude) / 2.0;
+      final tappedBoat = _boatPoint!;
+      final tappedHome = _homePoint!;
+      RiverRouterService.detectRiverAround(LatLng(midLat, midLng)).then((poly) {
+        if (!mounted || poly == null || _boatPoint != tappedBoat || _homePoint != tappedHome) {
+          return;
+        }
+        setState(() {
+          _routePoints = RiverRouterService.computeWaterRoute(
+            startBoat: tappedBoat,
+            targetHome: tappedHome,
+            waterBreadcrumbs: mission.waterBreadcrumbs,
+            safePolygon: poly,
+          );
+        });
+      });
+    }
   }
 
   void _resetPoints() {

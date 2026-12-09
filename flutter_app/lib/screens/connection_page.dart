@@ -5,12 +5,12 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/boat_provider.dart';
+import '../services/crypto_service.dart';
 import '../services/websocket_service.dart';
 import '../widgets/liquid_glass.dart';
 
-/// Dedicated Full-Screen Boat Connection & Security Page.
-/// Strictly contains Wi-Fi SoftAP onboarding, Boat Naming on Connect,
-/// WebSocket host/port, AES-256-CBC PSK configuration, and Demo Mode toggle.
+/// Dedicated Full-Screen Boat Connection, Wi-Fi, Security & Operator Settings Page
+/// (Parts B1, B5, C8, E1, E4, F1, F2, G1).
 class ConnectionPage extends StatefulWidget {
   const ConnectionPage({super.key});
 
@@ -27,8 +27,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
   late final TextEditingController _ipController;
   late final TextEditingController _portController;
   late final TextEditingController _pskController;
+  late final TextEditingController _ownerMobileController;
+  late final TextEditingController _ownerNameController;
+  bool _obscureWifiPass = true;
   bool _obscurePsk = true;
   bool _showAdvancedCrypto = false;
+  bool _showOwnerPhoneEdit = false;
 
   @override
   void initState() {
@@ -38,6 +42,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
     _ipController = TextEditingController(text: boat.ws.host);
     _portController = TextEditingController(text: boat.ws.port.toString());
     _pskController = TextEditingController(text: boat.crypto.presharedKey);
+    _ownerNameController = TextEditingController(text: boat.ownerName);
+    _ownerMobileController = TextEditingController(text: boat.ownerMobile);
+    boat.refreshWifiSsid();
   }
 
   @override
@@ -46,6 +53,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
     _ipController.dispose();
     _portController.dispose();
     _pskController.dispose();
+    _ownerNameController.dispose();
+    _ownerMobileController.dispose();
     super.dispose();
   }
 
@@ -61,14 +70,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
           return;
         }
       }
-    } catch (e) {
-      debugPrint('Failed to open wifi settings: $e');
-    }
+    } catch (_) {}
 
     if (mounted) {
       LiquidGlassToast.show(
         context,
-        'Join Wi-Fi SSID "RiverBoat_Network" (pass: rivercleaner) in system settings.',
+        'Open system Wi-Fi settings and connect to your RivSweep Boat Wi-Fi network.',
         icon: Icons.wifi_rounded,
         accentColor: LiquidGlassTheme.accentCyanNav,
       );
@@ -78,8 +85,15 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
-    final isConnected = boat.isConnected;
-    final isConnecting = boat.connectionStatus == ConnectionStatus.connecting;
+    final isConnected = boat.hasLiveFeed;
+    final isConnecting =
+        boat.connectionStatus == ConnectionStatus.searching ||
+        boat.connectionStatus == ConnectionStatus.connecting;
+    final bool hasPass = boat.softApPass.trim().isNotEmpty;
+    final String displayPass = hasPass
+        ? (_obscureWifiPass ? '••••••••••••' : boat.softApPass)
+        : 'Not generated yet (tap Generate)';
+    final String currentSsid = boat.detectedWifiSsid ?? 'Not detected';
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -116,13 +130,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'BOAT CONNECTION & SECURITY',
+                                  'RIVSWEEP CONNECTION & SETTINGS',
                                   style: LiquidGlassTheme.appTitle,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 SizedBox(height: 2),
                                 Text(
-                                  'Direct Offline SoftAP + Hardware AES-256-CBC',
+                                  'Boat Wi-Fi Onboarding, Link Encryption & Operator Profile',
                                   style: LiquidGlassTheme.body,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -144,6 +158,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                       Expanded(
                         child: SingleChildScrollView(
                           physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.only(bottom: 18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -173,12 +188,20 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                           decoration: BoxDecoration(
-                                            color: Colors.white.withOpacity(0.08),
+                                            color: boat.isOnBoatWifi
+                                                ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.22)
+                                                : Colors.white.withOpacity(0.08),
                                             borderRadius: BorderRadius.circular(8),
                                           ),
-                                          child: const Text(
-                                            'SoftAP Mode',
-                                            style: TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 10),
+                                          child: Text(
+                                            boat.isOnBoatWifi ? 'Boat Wi-Fi Active' : 'Wi-Fi: $currentSsid',
+                                            style: TextStyle(
+                                              color: boat.isOnBoatWifi
+                                                  ? LiquidGlassTheme.accentRiverOlive
+                                                  : LiquidGlassTheme.textSecondary,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -188,7 +211,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                       children: [
                                         const Icon(Icons.wifi_tethering, size: 16, color: LiquidGlassTheme.accentRiverOlive),
                                         const SizedBox(width: 8),
-                                        const Text('SSID: ', style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 12)),
+                                        const Text('Boat Wi-Fi: ', style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 12)),
                                         Expanded(
                                           child: Text(
                                             boat.softApSsid,
@@ -201,9 +224,15 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
+                                        LiquidGlassOrb(
+                                          size: 28,
+                                          tooltip: 'Re-check connected Wi-Fi SSID',
+                                          onTap: () => boat.refreshWifiSsid(),
+                                          child: const Icon(Icons.refresh_rounded, size: 14, color: Colors.white70),
+                                        ),
                                       ],
                                     ),
-                                    const SizedBox(height: 5),
+                                    const SizedBox(height: 6),
                                     Row(
                                       children: [
                                         const Icon(Icons.lock_outline, size: 16, color: LiquidGlassTheme.textMuted),
@@ -211,39 +240,74 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                         const Text('Password: ', style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 12)),
                                         Expanded(
                                           child: Text(
-                                            boat.softApPass,
+                                            displayPass,
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontWeight: FontWeight.bold,
-                                              fontSize: 12.5,
+                                              fontSize: 12,
                                               fontFamily: 'monospace',
                                             ),
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
+                                        if (hasPass)
+                                          LiquidGlassOrb(
+                                            size: 28,
+                                            tooltip: _obscureWifiPass ? 'Reveal Boat Wi-Fi password' : 'Hide password',
+                                            onTap: () => setState(() => _obscureWifiPass = !_obscureWifiPass),
+                                            child: Icon(
+                                              _obscureWifiPass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                              size: 14,
+                                              color: Colors.white70,
+                                            ),
+                                          ),
+                                        const SizedBox(width: 4),
+                                        LiquidGlassButton(
+                                          height: 28,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          borderRadius: BorderRadius.circular(8),
+                                          tooltip: 'Generate unique per-boat passphrase',
+                                          onTap: () => boat.generatePerBoatPassphrase(),
+                                          child: const Text('GENERATE', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: LiquidGlassTheme.accentCyanNav)),
+                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 12),
-                                    LiquidGlassButton(
-                                      width: double.infinity,
-                                      height: 44,
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.5),
-                                      onTap: _openSystemWifiSettings,
-                                      child: const Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(Icons.settings_rounded, size: 17, color: LiquidGlassTheme.accentCyanNav),
-                                          SizedBox(width: 8),
-                                          Flexible(
-                                            child: Text(
-                                              'OPEN WI-FI SETTINGS (1-CLICK)',
-                                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-                                              overflow: TextOverflow.ellipsis,
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: LiquidGlassButton(
+                                            height: 42,
+                                            borderRadius: BorderRadius.circular(12),
+                                            borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.5),
+                                            onTap: _openSystemWifiSettings,
+                                            child: const Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Icon(Icons.settings_rounded, size: 16, color: LiquidGlassTheme.accentCyanNav),
+                                                SizedBox(width: 6),
+                                                Flexible(
+                                                  child: Text(
+                                                    'OPEN WI-FI SETTINGS',
+                                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
+                                        ),
+                                        if (!kIsWeb && Platform.isWindows && !boat.isOnBoatWifi) ...[
+                                          const SizedBox(width: 8),
+                                          LiquidGlassButton(
+                                            height: 42,
+                                            borderRadius: BorderRadius.circular(12),
+                                            borderColor: LiquidGlassTheme.accentRiverOlive,
+                                            onTap: () => boat.joinBoatWifiWindows(),
+                                            child: const Text('AUTO-JOIN', style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontWeight: FontWeight.bold, fontSize: 11)),
+                                          ),
                                         ],
-                                      ),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -323,7 +387,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                               const SizedBox(width: 8),
                                               const Expanded(
                                                 child: Text(
-                                                  'AES-256-CBC Link Security • Automatic',
+                                                  'Link encrypted',
                                                   style: TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 12,
@@ -361,7 +425,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                           ),
                                           const SizedBox(height: 4),
                                           const Text(
-                                            '32-byte hardware encryption key is automatically provisioned and persisted for <mbedtls/aes.h>.',
+                                            'Telemetry and control frames are automatically encrypted between GCS and RivSweep.',
                                             style: LiquidGlassTheme.body,
                                           ),
                                           const SizedBox(height: 8),
@@ -383,7 +447,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                                     ),
                                                     const SizedBox(width: 5),
                                                     Text(
-                                                      _showAdvancedCrypto ? 'HIDE ADVANCED KEY' : 'ADVANCED KEY OPTIONS',
+                                                      _showAdvancedCrypto ? 'HIDE DEBUG DETAILS' : 'DEBUG CIPHER DETAILS',
                                                       style: const TextStyle(
                                                         color: LiquidGlassTheme.textSecondary,
                                                         fontSize: 10,
@@ -396,7 +460,12 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                             ],
                                           ),
                                           if (_showAdvancedCrypto) ...[
-                                            const SizedBox(height: 10),
+                                            const SizedBox(height: 8),
+                                            const Text(
+                                              'Protocol: AES-256-CBC (compatible with installed hardware; AEAD AES-256-GCM migration evaluated in docs/SECURITY_CIPHER_DECISION.md).',
+                                              style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 10),
+                                            ),
+                                            const SizedBox(height: 8),
                                             LiquidGlassInput(
                                               controller: _pskController,
                                               label: 'AES-256 Pre-Shared Key (Auto-Managed)',
@@ -429,7 +498,57 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               ),
                               const SizedBox(height: 14),
 
-                              // STEP 3: Offline UI Demo Mode
+                              // STEP 3: Operator Settings & Masked Phone (Part C8)
+                              LiquidGlassLens(
+                                variant: LiquidGlassVariant.recessedWell,
+                                borderRadius: BorderRadius.circular(18),
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Expanded(
+                                          child: Text(
+                                            'OPERATOR SETTINGS (MASKED PHONE)',
+                                            style: LiquidGlassTheme.sectionHeader,
+                                          ),
+                                        ),
+                                        LiquidGlassButton(
+                                          height: 28,
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          borderRadius: BorderRadius.circular(8),
+                                          onTap: () => setState(() => _showOwnerPhoneEdit = !_showOwnerPhoneEdit),
+                                          child: Text(_showOwnerPhoneEdit ? 'DONE' : 'EDIT', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCyanNav)),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Owner: ${boat.ownerName} • Phone: ${BoatCryptoService.maskPhoneNumber(boat.ownerMobile)}',
+                                      style: LiquidGlassTheme.body,
+                                    ),
+                                    if (_showOwnerPhoneEdit) ...[
+                                      const SizedBox(height: 10),
+                                      LiquidGlassInput(
+                                        controller: _ownerNameController,
+                                        label: 'Operator Name',
+                                        onChanged: (v) => boat.setOwnerProfile(name: v),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      LiquidGlassInput(
+                                        controller: _ownerMobileController,
+                                        label: 'Operator Phone (Displayed Masked)',
+                                        keyboardType: TextInputType.phone,
+                                        onChanged: (v) => boat.setOwnerProfile(mobile: v),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+
+                              // STEP 4: Offline UI Demo Mode
                               LiquidGlassLens(
                                 variant: LiquidGlassVariant.recessedWell,
                                 borderRadius: BorderRadius.circular(18),
@@ -438,23 +557,42 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                 child: LiquidGlassSwitchRow(
                                   leadingIcon: Icons.smart_toy_outlined,
                                   title: 'Offline UI Demo Mode',
-                                  subtitle: 'Simulated river GPS & telemetry preview without hardware',
+                                  subtitle: 'Simulated RivSweep GPS & telemetry preview without hardware',
                                   value: boat.isDemoMode,
                                   activeColor: LiquidGlassTheme.accentDemoPurple,
                                   onChanged: (val) => boat.toggleDemoMode(val),
                                 ),
                               ),
+                              if (boat.connectionError != null) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: LiquidGlassTheme.accentCoralDanger.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: LiquidGlassTheme.accentCoralDanger),
+                                  ),
+                                  child: Text(
+                                    boat.connectionError!,
+                                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                       ),
                       const SizedBox(height: 16),
 
-                      // Connect / Disconnect Action Button
+                      // Connect / Disconnect Action Button (gated by SSID detection — Part B5)
                       LiquidGlassButton(
                         width: double.infinity,
                         height: 50,
                         borderRadius: BorderRadius.circular(14),
+                        isDisabled: !isConnected && (isConnecting || !boat.canStartWifiConnect),
+                        tooltip: (!isConnected && !boat.canStartWifiConnect)
+                            ? 'Join Boat Wi-Fi ("${boat.softApSsid}") before connecting'
+                            : null,
                         backgroundColor: isConnected
                             ? LiquidGlassTheme.accentCoralDanger.withOpacity(0.26)
                             : (isConnecting
@@ -463,21 +601,23 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         borderColor: isConnected
                             ? LiquidGlassTheme.accentCoralDanger
                             : (isConnecting ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentRiverOlive),
-                        onTap: () {
-                          final trimmedName = _boatNameController.text.trim();
-                          if (trimmedName.isNotEmpty) {
-                            boat.setBoatName(trimmedName);
-                          }
-                          if (isConnected) {
-                            boat.disconnectWebSocket();
-                            if (boat.isDemoMode) boat.toggleDemoMode(false);
-                          } else {
-                            boat.connectWebSocket(
-                              _ipController.text.trim(),
-                              int.tryParse(_portController.text.trim()) ?? 81,
-                            );
-                          }
-                        },
+                        onTap: (!isConnected && (isConnecting || !boat.canStartWifiConnect))
+                            ? null
+                            : () {
+                                final trimmedName = _boatNameController.text.trim();
+                                if (trimmedName.isNotEmpty) {
+                                  boat.setBoatName(trimmedName);
+                                }
+                                if (isConnected) {
+                                  boat.disconnectWebSocket();
+                                  if (boat.isDemoMode) boat.toggleDemoMode(false);
+                                } else {
+                                  boat.connectWebSocket(
+                                    _ipController.text.trim(),
+                                    int.tryParse(_portController.text.trim()) ?? 81,
+                                  );
+                                }
+                              },
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -494,15 +634,22 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                 color: Colors.white,
                               ),
                             const SizedBox(width: 10),
-                            Text(
-                              isConnected
-                                  ? 'DISCONNECT FROM BOAT'
-                                  : (isConnecting ? 'CONNECTING TO BOAT...' : 'CONNECT TO BOAT'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                                letterSpacing: 0.6,
+                            Flexible(
+                              child: Text(
+                                isConnected
+                                    ? 'DISCONNECT FROM RIVSWEEP'
+                                    : (isConnecting
+                                        ? 'CONNECTING TO BOAT...'
+                                        : (boat.canStartWifiConnect
+                                            ? (boat.connectionError != null ? 'RETRY CONNECT' : 'CONNECT TO RIVSWEEP')
+                                            : 'JOIN BOAT WI-FI TO CONNECT')),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  letterSpacing: 0.5,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],

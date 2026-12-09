@@ -7,6 +7,7 @@ import 'package:river_boat_controller/screens/esp_firmware_center_page.dart';
 import 'package:river_boat_controller/screens/home_screen.dart';
 import 'package:river_boat_controller/services/app_self_update_service.dart';
 import 'package:river_boat_controller/services/board_detector_service.dart';
+import 'package:river_boat_controller/services/database_service.dart';
 import 'package:river_boat_controller/services/github_release_service.dart';
 import 'package:river_boat_controller/services/usb_flash_service.dart';
 import 'package:river_boat_controller/widgets/usb_esp32_slide_popup.dart';
@@ -118,6 +119,12 @@ Detected flash size: 4MB
       expect(
         missingMsg,
         'No firmware build found for ESP32-S3 in this release. Select a release that includes esp32s3.',
+      );
+      expect(
+        UsbFlashService.parseActualChipSlugFromError([
+          'ERROR: A fatal error occurred: This chip is ESP32-S3, not ESP32. Wrong chip argument?',
+        ]),
+        'esp32s3',
       );
     });
   });
@@ -342,6 +349,7 @@ Detected flash size: 4MB
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      await DatabaseService.instance.saveSetting('has_wired_flashed_esp32', 'false');
 
       UsbFlashService.instance.activePortNotifier.value = const UsbComPort(
         port: 'COM5',
@@ -374,10 +382,27 @@ Detected flash size: 4MB
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('ESP32-S3 (Rev v0.2 • 8MB Flash) • COM5 • USB WIRE MODE'), findsOneWidget);
+      expect(find.text('ESP32-S3 (Rev v0.2 • 8MB Flash) • COM5 • USB'), findsOneWidget);
       expect(find.text('ESP32-S3 (Auto-Detected)'), findsOneWidget);
-      expect(find.textContaining('(ESP32-S3) & AUTO-CONNECT'), findsOneWidget);
-      expect(find.text('CHECK FOR APP UPDATES'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('First-time upload requires USB wire'),
+        120.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('First-time upload requires USB wire'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('HOLD TO FLASH'),
+        120.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('HOLD TO FLASH'), findsOneWidget);
+      expect(find.textContaining('(ESP32-S3)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Check for App Updates'),
+        150.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Check for App Updates'), findsOneWidget);
     });
 
     testWidgets('Mobile HUD shows live UPDATE pill and opens AppUpdateDialog on tap', (tester) async {

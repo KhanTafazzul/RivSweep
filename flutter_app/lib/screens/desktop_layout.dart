@@ -52,57 +52,63 @@ class _DesktopLayoutState extends State<DesktopLayout> {
               alignment: Alignment.center,
               borderRadius: LiquidGlassTheme.radiusCapsule,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                children: [
-                  // Left: App Emblem + Boat Name Pill + Wi-Fi/Connect Pill
-                  HudBrandCluster(compact: isNarrowDesktop),
-                  const SizedBox(width: 6),
-                  HudConnectionPill(compact: isNarrowDesktop),
-                  const SizedBox(width: 6),
-
-                  // Center: Telemetry Pills + Home-Only 100m Limit Pill
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            HudTelemetryRow(compact: isNarrowDesktop),
-                            const SizedBox(width: 6),
-                            HudMaxLimitPill(compact: isNarrowDesktop),
-                            HudAppUpdatePill(compact: isNarrowDesktop),
-                          ],
-                        ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              HudBrandCluster(compact: isNarrowDesktop),
+                              const SizedBox(width: 6),
+                              HudConnectionPill(compact: isNarrowDesktop),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                HudTelemetryRow(compact: isNarrowDesktop),
+                                const SizedBox(width: 6),
+                                HudMaxLimitPill(compact: isNarrowDesktop),
+                                HudAppUpdatePill(compact: isNarrowDesktop),
+                              ],
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DynamicRthPill(
+                                isRthActive: boat.telemetry.mode == 'RTH',
+                                isDisabled: !boat.areDriveControlsEnabled,
+                                disabledReason: boat.controlDisabledReason,
+                                onTap: () => boat.toggleRth(),
+                                compact: isNarrowDesktop,
+                              ),
+                              const SizedBox(width: 6),
+                              DynamicStopStartPill(
+                                isStopped: boat.telemetry.mode == 'STOP',
+                                isPaused: mission.missionStatus == MissionStatus.paused,
+                                onTap: () {
+                                  mission.pauseMission(boat);
+                                  boat.emergencyStop();
+                                },
+                                compact: isNarrowDesktop,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-
-                  // Right Action Pills: RTH <-> Cancel RTH + STOP <-> START
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DynamicRthPill(
-                        isRthActive: boat.telemetry.mode == 'RTH',
-                        onTap: () => boat.toggleRth(),
-                        compact: isNarrowDesktop,
-                      ),
-                      const SizedBox(width: 6),
-                      DynamicStopStartPill(
-                        isStopped: boat.telemetry.mode == 'STOP',
-                        isPaused: mission.missionStatus == MissionStatus.paused,
-                        onTap: () => boat.toggleStopStart(
-                          onResumeMission: () => mission.resumeMission(boat),
-                          onPauseMission: () => mission.pauseMission(boat),
-                        ),
-                        compact: isNarrowDesktop,
-                      ),
-                    ],
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ),

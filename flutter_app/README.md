@@ -1,6 +1,6 @@
-# RiverBoat Mission Control (Flutter GCS)
+# RivSweep GCS (Flutter Application)
 
-Production-grade, offline-first ground control station (GCS) and mapping suite for the **Autonomous Catamaran River-Cleaning Boat**. Engineered in Flutter with an **Apple Liquid Glass** design language (`apple-design` & `emilkowalsk`), edge-to-edge live mapping, 3-tier responsive adaptive layout, hardware AES-256-CBC cryptography, and offline mission planning.
+Production-grade, offline-first ground control station (GCS) and mapping suite for the **Autonomous Catamaran River-Cleaning Boat**. Engineered in Flutter with a **Water-Droplet Apple Liquid Glass** design language (`apple-design` & `emilkowalsk`), edge-to-edge live mapping with offline river fallback, 3-tier responsive adaptive layout, safety-gated marine controls, hardware AES-256-CBC cryptography, automatic ESP32 USB flashing, and offline mission planning.
 
 ---
 
@@ -21,32 +21,31 @@ Production-grade, offline-first ground control station (GCS) and mapping suite f
 
 The entire user interface is designed around an **edge-to-edge live map canvas (100% viewport)** layered with floating, translucent **Liquid Glass** surfaces:
 
-### 1.1 Liquid Glass Material Specs (`LiquidGlassContainer`)
+### 1.1 Water-Droplet Liquid Glass Specs (`LiquidGlassLens`, `LiquidGlassOrb`, `LiquidGlassButton`, `LiquidGlassHoldButton`)
 
-- **Optical Background Blur**: `BackdropFilter(filter: ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0))` with anti-aliased concentric corner radiuses (`24px` outer panels, `16px` inner cards, `999px` capsule pills).
-- **Smoked Translucency**: `Color(0xB814181D)` (72% opacity deep smoked obsidian) in dark mode, adapting to maintain $\ge 7:1$ contrast over satellite and dark vector map tiles.
-- **Specular Rim Lighting**: `1.0px` inner gradient border (`LinearGradient` from `Colors.white.withOpacity(0.24)` at top-left to `Colors.white.withOpacity(0.05)` at bottom-right).
-- **Soft Ambient Elevation Shadow**: `BoxShadow(color: Colors.black.withOpacity(0.35), blurRadius: 24, offset: Offset(0, 10))`.
-- **Emil Kowalski Motion Craft**:
-  - `LiquidGlassButton`: `140ms` spring scale-down to `0.97` on press/hover with specular rim brightening and `HapticFeedback.lightImpact()`.
-  - Panel transitions: Crisp `220ms` spring physics (`Curves.easeOutCubic`).
+- **Optical Background Blur**: `BackdropFilter` with `sigma: 5.0` on floating pills/orbs (`LiquidGlassVariant.crystalOrb`) and `sigma: 15.0` on panels, sheets & dialogs (`LiquidGlassVariant.frostedSheet`), with concentric squircle radii (`26px` outer panels, `16px` inner cards, `999px` capsules).
+- **Water-Droplet Translucency**: Ultra-clear tints (`glassSmokedDark: Color(0x160A131F)`, `glassCrystalOrb: Color(0x1CFFFFFF)`, `glassRecessedWell: Color(0x0BFFFFFF)`) over deep midnight backing (`#060B12`) to preserve crisp map contrast without muddy opaque boxes.
+- **Prismatic Specular Rim Lighting**: Top-left 91% white catchlight $\to$ sky-cyan refraction (`#7DD3FC`) $\to$ bottom-right 65% white caustic bounce (`LiquidGlassTheme.specularRimGradient`).
+- **Emil Kowalski Motion Craft & Safety Hold**:
+  - `LiquidGlassButton`: `140ms` press feedback with `HapticFeedback.lightImpact()`.
+  - `LiquidGlassHoldButton`: `~1.5s` hold-to-confirm progression on safety-critical actions (`RELEASE ANCHOR`, `RTH`, `FLASH`).
   - Strict layout stability: Telemetry readouts utilize `FontFeature.tabularFigures()` so fluctuating numeric digits never cause jitter or layout shifts in surrounding UI.
 
-### 1.2 Color Token Palette
+### 1.2 Color Token Palette (`LiquidGlassTheme` in `lib/widgets/liquid_glass.dart`)
 
-| Token                  | Hex / Value              | Application                                                           |
-| :--------------------- | :----------------------- | :-------------------------------------------------------------------- |
-| `glassCanvasBg`        | `#0B0E12`                | Viewport backing behind map canvas                                    |
-| `glassSurfacePrimary`  | `#14181D` (72% alpha)    | Floating command bars, side docks, HUD panels                         |
-| `glassSurfaceElevated` | `#1E242C` (78% alpha)    | Nested cards, modal dialogs, status chips                             |
-| `glassRimHighlight`    | `#FFFFFF` (24% $\to$ 5%) | 1.0px specular gradient border                                        |
-| `accentRiverOlive`     | `#7CE0A3` / `#68B984`    | Connected Wi-Fi status, forward conveyor, navigation active           |
-| `accentCyanNav`        | `#38BDF8`                | RTH backtrack route line, Home Base dock pin, operator ring           |
-| `accentAmberWarn`      | `#FBBF24`                | 100m Safety Limit ring, virtual anchor hold, thermal throttle warning |
-| `accentCoralDanger`    | `#F87171`                | Emergency STOP button, PNR danger alert, geofence breach              |
-| `textPrimary`          | `#F8FAFC`                | Main headings, telemetry numeric values                               |
-| `textSecondary`        | `#94A3B8`                | Subtitles, measurement units, inactive tabs                           |
-| `textMuted`            | `#64748B`                | Footers, disabled states, grid labels                                 |
+| Token                  | Hex / Value             | Application                                                             |
+| :--------------------- | :---------------------- | :---------------------------------------------------------------------- |
+| `glassCanvasBg`        | `#060B12`               | Deep midnight river backing behind map canvas                           |
+| `glassSurfacePrimary`  | `#0A131F` (~8.5% alpha) | Floating command bars, side docks, frosted panels                       |
+| `glassSurfaceElevated` | `#FFFFFF` (16% alpha)   | Elevated cards, modal sheets, selected pills                            |
+| `glassRimHighlight`    | `#FFFFFF` / `#7DD3FC`   | Prismatic top-left catchlight to bottom-right caustic rim gradient      |
+| `accentRiverOlive`     | `#30D158`               | Connected status, ARMED / active state, forward conveyor, cleaned track |
+| `accentCyanNav`        | `#38BDF8`               | RTH route line, Home Base dock pin, operator GPS & action accents       |
+| `accentAmberWarn`      | `#FF9F0A`               | 100m Safety Limit ring, virtual anchor hold, turning heading, warnings  |
+| `accentCoralDanger`    | `#FF453A`               | `E-STOP (all motors)`, PNR alert, geofence breach, missing sensor/error |
+| `textPrimary`          | `#F8FAFC`               | Main headings, telemetry numeric values                                 |
+| `textSecondary`        | `#E2E8F0`               | Subtitles, measurement units, inactive tabs (sunlight contrast tuned)   |
+| `textMuted`            | `#B6C3D4`               | Footers, stale telemetry states, disabled explanations                  |
 
 ---
 
@@ -59,55 +58,57 @@ A clean adaptive layout built with Flutter's `LayoutBuilder` automatically shift
 |                  RESPONSIVE VIEWPORT BREAKPOINTS                        |
 |                                                                         |
 | [1] DESKTOP (width >= 960dp)                                            |
-|     100% Full-Bleed Map Canvas                                          |
-|     +-- 60px Floating Top Glass Command Bar (Telemetry & Limit Pill)    |
-|     +-- 390px Floating Right Glass Control Dock (Sliding Tabs)          |
-|     +-- Full W/A/S/D / Space / R / M Keyboard Navigation                |
+|     100% Full-Bleed Map Canvas + Offline Gomti Channel Silhouette     |
+|     +-- Floating Top Command Bar (`E-STOP (all motors)`, Link, Telemetry) |
+|     +-- Floating Right Glass Dock (`DRIVE` | `MISSION` | `LOGS` | `FIRMWARE`) |
+|     +-- Bottom-Right Map Stack (Compass, Zoom, Follow, Home, GPS, Style)  |
+|     +-- Left Slide-In USB Flash Popup (`UsbEsp32SlidePopup`)              |
 |                                                                         |
 | [2] TABLET (600dp <= width < 960dp)                                     |
-|     100% Full-Bleed Map Canvas                                          |
-|     +-- 58px Compact Single-Row Top Bar                                 |
-|     +-- 76px Left Vertical Glass Rail (Tab selection)                   |
-|     +-- 340px Collapsible Right Glass Inspector (220ms spring drawer)   |
-|     +-- Ergonomic Two-Handed Thumb Drive Overlay (156px Joystick)       |
+|     Immersive Sticky Fullscreen + Edge-to-Edge Map Canvas               |
+|     +-- Compact Scrollable Top Command Bar & Pre-Launch Pill            |
+|     +-- Left Vertical Glass Rail (`DRIVE` | `MISSION` | `LOGS` | `FIRMWARE`) |
+|     +-- Collapsible Right Inspector + Side-by-Side Compass & `ARM` Orb  |
+|     +-- Two-Handed Thumb Drive Overlay (Joystick with Dead-Man Failsafe)|
 |                                                                         |
 | [3] MOBILE (width < 600dp)                                              |
 |     100% Full-Bleed Map Canvas                                          |
 |     +-- Two-Row Stacked Glass HUD (Brand/Status + Telemetry Bar)        |
-|     +-- Bottom Thumb Controls (144px Floating Virtual Joystick)         |
+|     +-- Bottom Thumb Controls (Floating Virtual Joystick)               |
 |     +-- Draggable Liquid Glass Bottom Sheet (14%, 48%, 86% Snap Points) |
 |     +-- Thumb-Friendly >= 52dp Touch Targets                            |
 +-------------------------------------------------------------------------+
 ```
 
-### Safety Envelope Rule
+### Safety Envelope & Connection State Rules
 
 > [!IMPORTANT]
-> The interactive **100m SAFETY LIMIT** toggle pill resides **exclusively on the main Home Screen top HUD** across all three form factors. Secondary tab views (Drive, Mission, Data) and inspector drawers only display non-interactive status badges to eliminate accidental disengagement during field operations.
+>
+> - **Safety Gating**: All DRIVE controls remain disabled with explicit reasons (`Not connected`, `Telemetry stale`, `Disarmed`) until link state is `CONNECTED`, telemetry is fresh (`< 2s`), and `ARM` is explicitly engaged.
+> - **Single Link State Machine**: One unified `DISCONNECTED -> SEARCHING -> CONNECTING -> CONNECTED -> LOST` state machine drives every indicator, pre-flight SSID check (`WifiSsidService`), and `"No data"` / `"No sensor"` readouts.
+> - **Android Minimal Permissions**: Uses sticky immersive fullscreen (`MainActivity.kt`) with only essential network/location/Wi-Fi/install permissions cleanly scoped in `AndroidManifest.xml`.
+> - The interactive **100m SAFETY LIMIT** toggle pill resides **exclusively on the main Home Screen top HUD** across all three form factors. Secondary panels only display read-only status badges.
 
 ---
 
 ## 3. Autonomous Navigation & River Backtrack Engine
 
-### 3.1 Lawnmower Cleaning Sweep Planner
+### 3.1 Coverage Pattern Sweep Planner
 
-- Automatically fills any user-drawn polygon on the map with parallel zig-zag cleaning paths.
-- **Swath Width**: Set to exactly `0.85m`, matching the physical front conveyor belt dimensions of the catamaran.
-- **Minimal ESP32 Memory Footprint**: Dispatches waypoints sequentially (1 waypoint at a time) rather than overloading micro-controller memory with large mission arrays.
+- Automatically fills any user-drawn polygon on the map with parallel zig-zag **Coverage pattern** passes.
+- **Collection Width**: Set to `0.85m`, matching the physical front conveyor belt dimensions of the catamaran (`Width 0.85 m` across Drive, Mission, and Logs).
+- **Minimal ESP32 Memory Footprint**: Dispatches waypoints sequentially (1 waypoint at a time) rather than overloading microcontroller memory with large mission arrays.
 
-### 3.2 Dynamic Point of No Return (PNR) Safety Ring
+### 3.2 Dynamic Point of No Return (PNR) & Offline Map Resilience
 
 - Continuously calculates real-time energy consumption against distance from Home Base:
   $$\text{Safe Radius} = \frac{\text{Battery}_{\text{remaining}}\% - 15\%}{\text{Discharge Rate per Meter}}$$
-- Renders an amber safety perimeter on the map. If the boat drifts within 10 meters of the PNR boundary, an emergency audio-visual alert triggers and the GCS offers an automated Return-to-Home abort.
+- Only raises the PNR alarm banner when live telemetry is fresh and GPS coordinates are valid; shows `"Last known position, PNR not evaluated"` when stale, and renders `RiverRouterService.kDefaultGomtiRiverPolygon` over the grid when offline without shifting to `(0, 0)` on unfixed boards.
 
-### 3.3 Two-Stage River Backtrack Synchronization
+### 3.3 Shortest-Path River Routing & Compass Fusion
 
-- **Problem**: In natural winding rivers, a traditional direct "straight-line" RTH causes the boat to collide with riverbanks or run aground on bends.
-- **Solution (`RiverRouterService` & `AdaptiveRouteSyncManager`)**:
-  - The GCS logs the outbound navigational path and uses Douglas-Peucker path simplification to extract up to 25 critical river-bend waypoints.
-  - Automatically syncs the reverse path to the ESP32 via `sync_rth_route`.
-  - When RTH is triggered, the boat steps backward along its exact outbound route through the river channel safely avoiding banks.
+- **River Routing (`RiverRouterService`)**: Combines a `2.0m` water-only `A*` grid search with `1.0m` `Theta*` line-of-sight string-pulling (`<= 28` waypoints) and local radial `snapToSafeWater` so RTH follows curved channels cleanly without bank collisions.
+- **Heading & Declination (`CompassHeadingService`)**: Low-pass shortest-arc IMU yaw blended with GPS Course-over-Ground above speed threshold, corrected via WMM2025 magnetic declination, with a `"No sensor"` guard whenever `telemetry.imuOk` is `false`.
 
 ### 3.4 Live Water Quality & Flow Vectors
 
@@ -142,11 +143,11 @@ On Desktop (Windows, macOS, Linux), full keyboard shortcuts allow driving withou
   ```
 - **Fallback Simulation (`DemoService`)**: Built-in simulator allows testing the entire UI, map rendering, and telemetry graphs offline on a laptop without physical hardware.
 
-### Hardware AES-256-CBC Encryption
+### Hardware AES-256-CBC Encryption & Credential Handling
 
-- **Key**: Pre-shared 32-byte key (`RiverBoatMasterSecretKey2025!#*`).
+- **Per-Boat Credentials**: SoftAP password is provisioned/generated per boat during setup (`BoatProvider` / NVS `provision_boat`) and hidden behind a reveal action; owner phone numbers are masked (`84XXXX8491`) outside settings and redacted from mission logs.
 - **IV**: Dynamic 16-byte cryptographically secure random IV generated per frame.
-- **Padding**: Standard PKCS#7 block padding.
+- **Cipher**: AES-256-CBC with PKCS#7 padding (`pointycastle/encrypt`), matching ESP32 `<mbedtls/aes.h>`. See [`../docs/SECURITY_CIPHER_DECISION.md`](../docs/SECURITY_CIPHER_DECISION.md) for the authenticated `AES-256-GCM` v2 migration roadmap.
 - **Format**: `Base64( IV [16 bytes] + Encrypted Payload [N bytes] )`.
 
 ---
@@ -197,23 +198,19 @@ The compiled APK will be located at:
 
 ---
 
-## 8. Testing & Verification Suite
+## 8. Testing, USB Auto-Flash & Verification Suite
 
-The repository includes responsive widget tests verifying zero-overflow rendering across all three target form factors:
+Run static analysis and the full automated test suite serially:
 
 ```bash
 cd flutter_app
-flutter test test/responsive_layout_test.dart
+flutter analyze
+flutter test -j 1
 ```
 
-### Verified Test Configurations
+### Verified Test Coverage (`51/51` tests across 6 suites)
 
-1. **Desktop Test (`1440x900`)**:
-   - Asserts `DesktopLayout` renders.
-   - Verifies 60px floating glass command bar, right glass dock, and map cluster layout.
-2. **Tablet Test (`800x750`)**:
-   - Asserts `TabletLayout` renders.
-   - Verifies 76px left vertical nav rail, 340px collapsible drawer, and two-handed thumb overlay.
-3. **Mobile Test (`390x844`)**:
-   - Asserts `MobileLayout` renders.
-   - Verifies 2-row glass HUD, floating joystick, and draggable bottom sheet snap points.
+1. **`test/safety_compass_and_state_test.dart`**: Validates `ARM`/dead-man gating, link state machine (`DISCONNECTED -> SEARCHING -> CONNECTING -> CONNECTED -> LOST`), WMM2025 compass angle wrap & screen rotation, bare-board `No sensor` suppression (`imuOk: false`), and `(0, 0)` unfixed-GPS map protection.
+2. **`test/river_router_service_test.dart`**: Verifies `2.0m A*` + `1.0m Theta*` river routing (`<= 28` waypoints) and Gomti bend paths.
+3. **`test/board_detector_and_usb_popup_test.dart` & `test/ota_and_release_test.dart`**: Verifies `BoardDetectorService` (`esptool v5` variant probing), `DisplayProfileSelector` (5 4-inch board profiles), and `AppSelfUpdateService` SemVer comparison (`fw-v*` exclusion).
+4. **`test/responsive_layout_test.dart` & `test/liquid_glass_ui_audit_test.dart`**: Asserts zero overflow across Desktop (`1440x900`), Tablet (`1100x750`), and Mobile (`390x844`) viewports and audits Liquid Glass widget usage.

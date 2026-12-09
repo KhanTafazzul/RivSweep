@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
-import '../services/demo_service.dart';
+import '../services/compass_heading_service.dart';
 import '../services/device_location_service.dart';
 import '../services/river_router_service.dart';
 import 'catamaran_marker.dart';
@@ -26,12 +26,16 @@ class RiverMapView extends StatefulWidget {
   State<RiverMapView> createState() => _RiverMapViewState();
 }
 
-class _RiverMapViewState extends State<RiverMapView> {
+class _RiverMapViewState extends State<RiverMapView>
+    with SingleTickerProviderStateMixin {
   final MapController _mapController = MapController();
   LatLng? _lastCenteredBoatPos;
   Timer? _hazardTimer;
   bool _hazardBlink = false;
   bool _isMapReady = false;
+  double _currentMapBearingDeg = 0.0;
+  AnimationController? _rotationResetController;
+  Animation<double>? _rotationResetAnim;
   StreamSubscription? _deviceLocationSub;
 
   // 1. True Color Dark Matrix: Invert + 180° Hue rotation so water stays deep blue/teal,
@@ -77,9 +81,43 @@ class _RiverMapViewState extends State<RiverMapView> {
 
   @override
   void dispose() {
+    _rotationResetController?.dispose();
     _hazardTimer?.cancel();
     _deviceLocationSub?.cancel();
     super.dispose();
+  }
+
+  void _resetMapNorthUp() {
+    if (!_isMapReady) return;
+    final startAngle = _currentMapBearingDeg;
+    final delta = CompassHeadingMath.shortestDeltaDeg(startAngle, 0.0);
+    if (delta.abs() < 0.2) {
+      _mapController.rotate(0.0);
+      setState(() => _currentMapBearingDeg = 0.0);
+      return;
+    }
+
+    _rotationResetController?.dispose();
+    _rotationResetController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    _rotationResetAnim = Tween<double>(
+      begin: startAngle,
+      end: startAngle + delta,
+    ).animate(
+      CurvedAnimation(
+        parent: _rotationResetController!,
+        curve: Curves.easeOutCubic,
+      ),
+    )..addListener(() {
+        if (!_isMapReady) return;
+        final nextRot = CompassHeadingMath.wrap360(_rotationResetAnim!.value);
+        _mapController.rotate(nextRot);
+        setState(() => _currentMapBearingDeg = nextRot);
+      });
+
+    _rotationResetController!.forward();
   }
 
   String _getDrawingInstruction(MissionProvider mission) {
@@ -103,20 +141,35 @@ class _RiverMapViewState extends State<RiverMapView> {
     final boat = context.watch<BoatProvider>();
     final mission = context.watch<MissionProvider>();
     final telemetry = boat.telemetry;
-    final boatPos = LatLng(telemetry.lat, telemetry.lng);
+    final boatPos = boat.effectiveBoatMapPos;
     final operatorCoord = DeviceLocationService.instance.currentCoord;
 
-    // Auto-center on boat if follow lock is enabled
-    if (mission.followBoat && boat.hasLiveFeed && _isMapReady) {
-      if (_lastCenteredBoatPos == null ||
-          _lastCenteredBoatPos!.latitude != boatPos.latitude ||
-          _lastCenteredBoatPos!.longitude != boatPos.longitude) {
+    final headingSol = boat.evaluateHeadingForBearing(_currentMapBearingDeg);
+
+    // Auto-center on boat if follow lock is enabled and boat has a real GPS fix,
+    // and optionally lock map bearing to boat heading when heading is available (Part D2).
+    if (_isMapReady && boat.hasLiveFeed) {
+      final posChanged = telemetry.hasValidGpsCoord &&
+          (_lastCenteredBoatPos == null ||
+              _lastCenteredBoatPos!.latitude != boatPos.latitude ||
+              _lastCenteredBoatPos!.longitude != boatPos.longitude);
+      if (mission.followBoat && posChanged) {
         _lastCenteredBoatPos = boatPos;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_isMapReady) {
             _mapController.move(boatPos, _mapController.camera.zoom);
           }
         });
+      }
+      if (mission.lockMapToHeading && headingSol.isAvailable) {
+        final desiredRotation = CompassHeadingMath.wrap360(-headingSol.trueHeadingDeg);
+        if (CompassHeadingMath.shortestDeltaDeg(_currentMapBearingDeg, desiredRotation).abs() > 1.0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_isMapReady) {
+              _mapController.rotate(desiredRotation);
+            }
+          });
+        }
       }
     }
 
@@ -135,12 +188,18 @@ class _RiverMapViewState extends State<RiverMapView> {
             child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
-                initialCenter: operatorCoord ?? (boat.hasLiveFeed ? boatPos : kDefaultRiverCenter),
+                initialCenter: operatorCoord ?? boatPos,
                 initialZoom: 18.0,
                 maxZoom: 20.0,
                 minZoom: 4.0,
                 onMapReady: () {
                   _isMapReady = true;
+                },
+                onPositionChanged: (camera, _) {
+                  final rot = CompassHeadingMath.wrap360(camera.rotation);
+                  if ((rot - _currentMapBearingDeg).abs() > 0.2 && mounted) {
+                    setState(() => _currentMapBearingDeg = rot);
+                  }
                 },
                 onTap: (tapPosition, point) {
                   mission.handleMapTap(point, boat);
@@ -320,7 +379,7 @@ class _RiverMapViewState extends State<RiverMapView> {
             ),
           ),
 
-        // Bottom-Right Floating 46x46 Circular Water-Droplet Glass Map Orbs (Zero Nested Blur)
+        // Bottom-Right Floating 46x46 Circular Water-Droplet Glass Map Orbs (Parts D1-D2, G2)
         Positioned(
           right: widget.rightClusterInset,
           bottom: widget.bottomClusterInset,
@@ -328,6 +387,53 @@ class _RiverMapViewState extends State<RiverMapView> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // 0. Compass above Zoom controls (shown when rotated or alwaysShowCompass — Part D1, D2)
+                if (mission.alwaysShowCompass ||
+                    mission.lockMapToHeading ||
+                    CompassHeadingMath.shortestDeltaDeg(_currentMapBearingDeg, 0.0).abs() > 0.8) ...[
+                  GestureDetector(
+                    onLongPress: () {
+                      mission.toggleLockMapToHeading();
+                      LiquidGlassToast.show(
+                        context,
+                        mission.lockMapToHeading
+                            ? 'Compass locked to boat heading'
+                            : 'Compass unlocked (tap to reset North-Up)',
+                        icon: Icons.explore_rounded,
+                        accentColor: mission.lockMapToHeading
+                            ? LiquidGlassTheme.accentRiverOlive
+                            : LiquidGlassTheme.accentCyanNav,
+                      );
+                    },
+                    child: LiquidGlassOrb(
+                      size: 46,
+                      isSelected: mission.lockMapToHeading,
+                      accentColor: mission.lockMapToHeading
+                          ? LiquidGlassTheme.accentRiverOlive
+                          : LiquidGlassTheme.accentCyanNav,
+                      tooltip: mission.lockMapToHeading
+                          ? 'Map locked to boat heading (Long-press to unlock, tap for North-Up)'
+                          : 'True North Compass (Tap for North-Up, long-press to lock to boat)',
+                      onTap: () {
+                        if (mission.lockMapToHeading) {
+                          mission.toggleLockMapToHeading(false);
+                        }
+                        _resetMapNorthUp();
+                      },
+                      child: Transform.rotate(
+                        angle: _currentMapBearingDeg * pi / 180.0,
+                        child: CustomPaint(
+                          size: const Size(26, 26),
+                          painter: _CompassNeedlePainter(
+                            locked: mission.lockMapToHeading,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+
                 // 1. Zoom +
                 LiquidGlassOrb(
                   size: 46,
@@ -349,7 +455,7 @@ class _RiverMapViewState extends State<RiverMapView> {
                 // 3. Follow Boat
                 LiquidGlassOrb(
                   size: 46,
-                  tooltip: mission.followBoat ? 'Follow Boat: ON' : 'Center on Boat',
+                  tooltip: mission.followBoat ? 'Follow RivSweep: ON' : 'Center on RivSweep',
                   isSelected: mission.followBoat,
                   accentColor: LiquidGlassTheme.accentRiverOlive,
                   onTap: () {
@@ -376,8 +482,8 @@ class _RiverMapViewState extends State<RiverMapView> {
 
                 // 5. My Device GPS
                 LiquidGlassOrb(
-                  size: 46,
-                  tooltip: 'Center on My Device (GPS)',
+                  size: 44,
+                  tooltip: 'Center on Operator GPS',
                   accentColor: LiquidGlassTheme.accentCyanNav,
                   onTap: () {
                     final op = DeviceLocationService.instance.currentCoord;
@@ -392,16 +498,25 @@ class _RiverMapViewState extends State<RiverMapView> {
                       );
                     }
                   },
-                  child: const Icon(Icons.person_pin_circle_outlined, color: LiquidGlassTheme.accentCyanNav, size: 21),
+                  child: const Icon(Icons.person_pin_circle_outlined, color: LiquidGlassTheme.accentCyanNav, size: 20),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 7),
 
-                // 6. Map Tile Style Switcher
+                // 6. Map Layer / Satellite Switcher (Single-place control — Part G2)
                 LiquidGlassOrb(
-                  size: 46,
+                  size: 44,
                   tooltip: _getMapStyleTooltip(mission.mapStyleMode),
+                  isSelected: mission.mapStyleMode == MapStyleMode.satellite,
                   accentColor: _getMapStyleColor(mission.mapStyleMode),
-                  onTap: () => mission.cycleMapStyleMode(),
+                  onTap: () {
+                    mission.cycleMapStyleMode();
+                    LiquidGlassToast.show(
+                      context,
+                      _getMapStyleTooltip(mission.mapStyleMode).replaceAll(' (Tap to switch)', ''),
+                      icon: _getMapStyleIcon(mission.mapStyleMode),
+                      accentColor: _getMapStyleColor(mission.mapStyleMode),
+                    );
+                  },
                   child: Icon(
                     _getMapStyleIcon(mission.mapStyleMode),
                     color: _getMapStyleColor(mission.mapStyleMode),
@@ -459,43 +574,41 @@ class _RiverMapViewState extends State<RiverMapView> {
   IconData _getMapStyleIcon(MapStyleMode mode) {
     switch (mode) {
       case MapStyleMode.darkTrueColor:
-        return Icons.nightlight_round;
+        return Icons.layers_rounded;
       case MapStyleMode.darkInverted:
-        return Icons.invert_colors;
+        return Icons.dark_mode_rounded;
       case MapStyleMode.lightDaylight:
-        return Icons.wb_sunny_outlined;
+        return Icons.wb_sunny_rounded;
       case MapStyleMode.satellite:
-        return Icons.satellite_alt_outlined;
+        return Icons.satellite_alt_rounded;
     }
   }
 
   String _getMapStyleTooltip(MapStyleMode mode) {
     switch (mode) {
       case MapStyleMode.darkTrueColor:
-        return 'Map: True Dark (Active) — Click to cycle';
+        return 'Map Layer: True Dark (Tap to switch)';
       case MapStyleMode.darkInverted:
-        return 'Map: Classic Dark (Active) — Click to cycle';
+        return 'Map Layer: Classic Dark (Tap to switch)';
       case MapStyleMode.lightDaylight:
-        return 'Map: Daylight Sunlight (Active) — Click to cycle';
+        return 'Map Layer: Daylight (Tap to switch)';
       case MapStyleMode.satellite:
-        return 'Map: Satellite Imagery (Active) — Click to cycle';
+        return 'Map Layer: Satellite (Tap to switch)';
     }
   }
 
   Color _getMapStyleColor(MapStyleMode mode) {
     switch (mode) {
       case MapStyleMode.darkTrueColor:
-        return const Color(0xFF7FA688);
+        return Colors.white;
       case MapStyleMode.darkInverted:
-        return const Color(0xFFBA68C8);
+        return const Color(0xFFA78BFA);
       case MapStyleMode.lightDaylight:
-        return const Color(0xFFFFD740);
+        return const Color(0xFFFBBF24);
       case MapStyleMode.satellite:
-        return const Color(0xFF4DD0E1);
+        return LiquidGlassTheme.accentCyanNav;
     }
   }
-
-  // Removed legacy opaque _mapClusterButton; replaced by LiquidGlassOrb(size: 46)
 
   Widget _buildOfflineGridFallback() {
     return IgnorePointer(
@@ -585,6 +698,18 @@ class _RiverMapViewState extends State<RiverMapView> {
 
   PolygonLayer _buildPolygons(MissionProvider mission) {
     final polygons = <Polygon>[];
+
+    // Offline-safe built-in river channel silhouette so map never appears blank offline
+    if (mission.geofencePolygon.length < 3) {
+      polygons.add(
+        Polygon(
+          points: RiverRouterService.kDefaultGomtiRiverPolygon,
+          color: const Color(0x1638BDF8),
+          borderColor: const Color(0x4538BDF8),
+          borderStrokeWidth: 1.5,
+        ),
+      );
+    }
 
     // Geofence Safe Zone Polygon
     if (mission.geofencePolygon.length >= 3) {
@@ -984,12 +1109,12 @@ class _RiverMapViewState extends State<RiverMapView> {
       );
     }
 
-    // 6. Catamaran Boat Marker (Top-down hydrodynamic vector craft)
+    // 6. Catamaran Boat Marker (Top-down hydrodynamic vector craft + Heading Stick + Last-Seen)
     markers.add(
       Marker(
         point: boatPos,
-        width: 112,
-        height: 124,
+        width: 172,
+        height: 184,
         child: CatamaranMapMarker(
           yaw: yaw,
           mode: boat.telemetry.mode,
@@ -1000,6 +1125,8 @@ class _RiverMapViewState extends State<RiverMapView> {
           speed: boat.telemetry.speed,
           hasLiveFeed: boat.hasLiveFeed,
           size: 56.0,
+          headingSolution: boat.evaluateHeadingForBearing(_currentMapBearingDeg),
+          lastSeenAgeText: boat.lastSeenAgeText,
         ),
       ),
     );
@@ -1012,7 +1139,7 @@ class _OfflineGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF252B32).withOpacity(0.12)
+      ..color = const Color(0xFF334155).withOpacity(0.24)
       ..strokeWidth = 1.0;
 
     const spacing = 45.0;
@@ -1026,4 +1153,44 @@ class _OfflineGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _CompassNeedlePainter extends CustomPainter {
+  final bool locked;
+
+  _CompassNeedlePainter({required this.locked});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final northTip = Offset(c.dx, c.dy - size.height * 0.42);
+    final southTip = Offset(c.dx, c.dy + size.height * 0.42);
+    final leftWing = Offset(c.dx - 4.2, c.dy);
+    final rightWing = Offset(c.dx + 4.2, c.dy);
+
+    final northPath = Path()
+      ..moveTo(northTip.dx, northTip.dy)
+      ..lineTo(rightWing.dx, rightWing.dy)
+      ..lineTo(leftWing.dx, leftWing.dy)
+      ..close();
+
+    final southPath = Path()
+      ..moveTo(southTip.dx, southTip.dy)
+      ..lineTo(rightWing.dx, rightWing.dy)
+      ..lineTo(leftWing.dx, leftWing.dy)
+      ..close();
+
+    canvas.drawPath(
+      northPath,
+      Paint()..color = locked ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCoralDanger,
+    );
+    canvas.drawPath(
+      southPath,
+      Paint()..color = Colors.white70,
+    );
+    canvas.drawCircle(c, 2.5, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_CompassNeedlePainter oldDelegate) => oldDelegate.locked != locked;
 }

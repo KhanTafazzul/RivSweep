@@ -53,9 +53,9 @@ def build_ota_assets(source, target, env):
     partitions_bin = os.path.join(build_dir, "partitions.bin")
 
     suffix = ""
-    if pio_env == "esp32_display_4inch":
+    if "display_4inch" in pio_env:
         suffix = "-4inch"
-    elif pio_env == "esp32_display_7inch":
+    elif "display_7inch" in pio_env:
         suffix = "-7inch"
 
     ota_name = f"rivsweep-{chip_slug}{suffix}-ota.bin"

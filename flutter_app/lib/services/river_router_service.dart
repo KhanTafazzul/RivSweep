@@ -57,7 +57,18 @@ class RiverRouterService {
   /// Nishatganj, Papermill curve, 1090 Crossing, and Gomti Riverfront).
   /// Enforces water-only paths even when the user hasn't drawn a geofence.
   static const List<LatLng> kDefaultGomtiRiverPolygon = [
-    // North / East bank (West -> East / Downstream)
+    // North / East outer bank (Upstream Pakka Pul U-bend -> Downstream)
+    LatLng(26.8840, 80.9005),
+    LatLng(26.8860, 80.9024),
+    LatLng(26.8884, 80.9036),
+    LatLng(26.8909, 80.9049),
+    LatLng(26.8928, 80.9068),
+    LatLng(26.8927, 80.9094),
+    LatLng(26.8912, 80.9115),
+    LatLng(26.8891, 80.9123),
+    LatLng(26.8845, 80.9128),
+    LatLng(26.8790, 80.9130),
+    LatLng(26.8735, 80.9137),
     LatLng(26.8680, 80.9150),
     LatLng(26.8660, 80.9250),
     LatLng(26.8635, 80.9320),
@@ -76,7 +87,7 @@ class RiverRouterService {
     LatLng(26.8480, 80.9800),
     LatLng(26.8420, 80.9860),
     LatLng(26.8380, 80.9900),
-    // South / West bank (East -> West / Upstream)
+    // South / West inner bank (Downstream -> Upstream Pakka Pul U-bend)
     LatLng(26.8365, 80.9880),
     LatLng(26.8405, 80.9840),
     LatLng(26.8465, 80.9780),
@@ -94,11 +105,33 @@ class RiverRouterService {
     LatLng(26.8615, 80.9320),
     LatLng(26.8640, 80.9240),
     LatLng(26.8660, 80.9140),
+    LatLng(26.8730, 80.9122),
+    LatLng(26.8788, 80.9115),
+    LatLng(26.8842, 80.9112),
+    LatLng(26.8887, 80.9107),
+    LatLng(26.8904, 80.9100),
+    LatLng(26.8913, 80.9088),
+    LatLng(26.8913, 80.9072),
+    LatLng(26.8898, 80.9063),
+    LatLng(26.8876, 80.9052),
+    LatLng(26.8854, 80.9040),
+    LatLng(26.8832, 80.9025),
   ];
 
   /// Gomti River channel navigation centerline waypoints.
   /// Used for instantaneous, reliable river corridor pathfinding along bends.
   static const List<LatLng> kDefaultGomtiRiverCenterline = [
+    LatLng(26.8836, 80.9015),
+    LatLng(26.8857, 80.9032),
+    LatLng(26.8880, 80.9044),
+    LatLng(26.8904, 80.9056),
+    LatLng(26.8920, 80.9070),
+    LatLng(26.8920, 80.9091),
+    LatLng(26.8908, 80.9108),
+    LatLng(26.8889, 80.9115),
+    LatLng(26.8844, 80.9120),
+    LatLng(26.8789, 80.9122),
+    LatLng(26.8732, 80.9130),
     LatLng(26.8670, 80.9145),
     LatLng(26.8650, 80.9245),
     LatLng(26.8625, 80.9320),
@@ -366,7 +399,7 @@ class RiverRouterService {
     final minLng = min(start.longitude, home.longitude);
     final maxLng = max(start.longitude, home.longitude);
 
-    if (minLat >= 26.830 && maxLat <= 26.890 && minLng >= 80.910 && maxLng <= 80.995) {
+    if (minLat >= 26.830 && maxLat <= 26.898 && minLng >= 80.895 && maxLng <= 80.995) {
       return kDefaultGomtiRiverPolygon;
     }
 
@@ -380,6 +413,8 @@ class RiverRouterService {
 
   /// Snaps [pt] to the nearest point inside [polygon] that is at least
   /// [safetyMarginMeters] away from the shoreline.
+  /// Uses a local radial search around [pt] first so U-bend peninsulas do not pull
+  /// points across land toward the global centroid.
   static LatLng snapToSafeWater(
     LatLng pt,
     List<LatLng> polygon, {
@@ -389,7 +424,21 @@ class RiverRouterService {
       return pt;
     }
 
-    // Centroid of polygon as inward reference
+    final cosLat = cos(pt.latitude * pi / 180.0).abs().clamp(0.1, 1.0);
+    const distances = [5.0, 12.0, 22.0, 35.0, 55.0, 85.0, 125.0, 180.0];
+    for (final distM in distances) {
+      for (int i = 0; i < 16; i++) {
+        final angle = i * (2.0 * pi / 16.0);
+        final dLat = (distM * cos(angle)) / 111320.0;
+        final dLng = (distM * sin(angle)) / (111320.0 * cosLat);
+        final candidate = LatLng(pt.latitude + dLat, pt.longitude + dLng);
+        if (isSafeWaterPoint(candidate, polygon, safetyMarginMeters: safetyMarginMeters)) {
+          return candidate;
+        }
+      }
+    }
+
+    // Fallback: step inward towards polygon centroid
     double sumLat = 0.0, sumLng = 0.0;
     for (final p in polygon) {
       sumLat += p.latitude;
@@ -397,7 +446,6 @@ class RiverRouterService {
     }
     final centroid = LatLng(sumLat / polygon.length, sumLng / polygon.length);
 
-    // Step inward towards centroid until point is safe
     for (int step = 1; step <= 40; step++) {
       final t = step / 40.0;
       final candidate = LatLng(
@@ -427,9 +475,11 @@ class RiverRouterService {
     double minLng = min(startBoat.longitude, targetHome.longitude);
     double maxLng = max(startBoat.longitude, targetHome.longitude);
 
-    // Bound A* search grid to local corridor (+250m margin)
-    const latPadding = 250.0 / 111320.0;
-    final lngPadding = 250.0 / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
+    // Bound A* search grid with generous U-bend margin (350m..800m)
+    final directSpan = haversineMeters(startBoat, targetHome);
+    final padMeters = (directSpan * 0.45).clamp(350.0, 800.0);
+    final latPadding = padMeters / 111320.0;
+    final lngPadding = padMeters / (111320.0 * cos(startBoat.latitude * pi / 180.0).abs().clamp(0.1, 1.0));
     minLat -= latPadding;
     maxLat += latPadding;
     minLng -= lngPadding;
@@ -515,7 +565,7 @@ class RiverRouterService {
     const dy = [0, 0, 1, -1, 1, 1, -1, -1];
 
     int iterations = 0;
-    const maxIterations = 14000;
+    const maxIterations = 40000;
 
     while (openSet.isNotEmpty && iterations++ < maxIterations) {
       final current = openSet.first;

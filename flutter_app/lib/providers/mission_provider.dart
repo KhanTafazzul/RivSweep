@@ -104,6 +104,10 @@ class MissionProvider extends ChangeNotifier {
       if (savedPnr != null) {
         _showPnrRing = savedPnr == 'true';
       }
+      final savedCompassAlways = await db.getSetting('always_show_compass');
+      if (savedCompassAlways != null) {
+        _alwaysShowCompass = savedCompassAlways == 'true';
+      }
       final savedPoly = await db.getSetting('geofence_polygon');
       if (savedPoly != null && savedPoly.isNotEmpty) {
         final decoded = jsonDecode(savedPoly);
@@ -161,6 +165,8 @@ class MissionProvider extends ChangeNotifier {
   // Map Display Preferences & Style
   MapStyleMode _mapStyleMode = MapStyleMode.darkTrueColor;
   bool _followBoat = true;
+  bool _alwaysShowCompass = true;
+  bool _lockMapToHeading = false;
 
   // Map Layers Visibility
   bool _showHeatmap = true;
@@ -182,7 +188,7 @@ class MissionProvider extends ChangeNotifier {
   // Adaptive Route Sync Engine
   final List<LatLng> _waterBreadcrumbs = [];
   List<LatLng> _computedReverseRoute = [];
-  String _rthSyncStatus = 'SYNC INITIALIZING';
+  String _rthSyncStatus = 'Standby';
   int _rthSeq = 1;
   DateTime _lastRouteComputeTime = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastSyncTime = DateTime.fromMillisecondsSinceEpoch(0);
@@ -202,6 +208,8 @@ class MissionProvider extends ChangeNotifier {
   MapStyleMode get mapStyleMode => _mapStyleMode;
   bool get isDarkMode => _mapStyleMode == MapStyleMode.darkTrueColor || _mapStyleMode == MapStyleMode.darkInverted;
   bool get followBoat => _followBoat;
+  bool get alwaysShowCompass => _alwaysShowCompass;
+  bool get lockMapToHeading => _lockMapToHeading;
   bool get isDrawing =>
       _interactionMode == MapInteractionMode.drawGridPolygon ||
       _interactionMode == MapInteractionMode.drawGeofencePolygon;
@@ -276,6 +284,17 @@ class MissionProvider extends ChangeNotifier {
   void toggleFollowBoat() {
     _followBoat = !_followBoat;
     DatabaseService.instance.saveSetting('follow_boat', _followBoat.toString());
+    notifyListeners();
+  }
+
+  void toggleAlwaysShowCompass(bool always) {
+    _alwaysShowCompass = always;
+    DatabaseService.instance.saveSetting('always_show_compass', always.toString());
+    notifyListeners();
+  }
+
+  void toggleLockMapToHeading([bool? locked]) {
+    _lockMapToHeading = locked ?? !_lockMapToHeading;
     notifyListeners();
   }
 
@@ -477,10 +496,17 @@ class MissionProvider extends ChangeNotifier {
   // ====================================================================
   // MISSION EXECUTION ENGINE
   // ====================================================================
+  bool canLaunchSweep(BoatProvider boat) =>
+      boat.hasLiveFeed && boat.failingPreLaunchChecks.isEmpty && _lawnmowerWaypoints.isNotEmpty;
+
   void startMission(BoatProvider boat) {
-    if (_lawnmowerWaypoints.isEmpty) return;
+    if (!canLaunchSweep(boat)) return;
     _missionStatus = MissionStatus.running;
     _currentWaypointIndex = 0;
+    DatabaseService.instance.logOperatorAction(
+      'START_SWEEP',
+      'Coverage pattern started (${_lawnmowerWaypoints.length} waypoints, Width ${_boatWidthMeters.toStringAsFixed(2)} m)',
+    );
     _dispatchNextWaypoint(boat);
     notifyListeners();
   }
@@ -518,6 +544,7 @@ class MissionProvider extends ChangeNotifier {
   // ADAPTIVE ROUTE SYNC & SAFETY LIMIT ENGINE
   // ====================================================================
   void checkMissionAndGeofence(TelemetryData telemetry, BoatProvider boat) {
+    if (!telemetry.hasValidGpsCoord) return;
     final boatPos = LatLng(telemetry.lat, telemetry.lng);
 
     // 1. Record Outbound Water Breadcrumbs while moving
@@ -563,7 +590,7 @@ class MissionProvider extends ChangeNotifier {
     final bool atBoundary = (_isMaxLimitEnabled && distToHome >= _maxDistMeters) ||
         (_geofenceArmed && _geofencePolygon.length >= 3 && !_isPointInPolygon(boatPos, _geofencePolygon));
 
-    if (atBoundary) {
+    if (atBoundary && boat.hasLiveFeed) {
       if (!_atLimitAnchored) {
         _atLimitAnchored = true;
         // Compute fresh route and flush to ESP32 immediately
@@ -573,7 +600,7 @@ class MissionProvider extends ChangeNotifier {
         boat.syncRthRoute(_rthSeq, esp32Route);
         boat.setMode('ANCHOR');
         _lastSyncTime = DateTime.now();
-        _rthSyncStatus = 'LIMIT REACHED • AUTO-ANCHORED';
+        _rthSyncStatus = 'Return-home ready';
         notifyListeners();
       }
     } else {
@@ -653,13 +680,15 @@ class MissionProvider extends ChangeNotifier {
       }
     }
 
-    // 6. Point-of-No-Return (PNR) Safety Ring Check
-    final safeReturnRadiusMeters = telemetry.estimatedRangeMeters / 2.0;
-    final warning = distToHome >= (safeReturnRadiusMeters * 0.90);
+    // 6. Point-of-No-Return (PNR) Safety Ring Check (live-gated — Part A4)
+    if (boat.hasLiveFeed) {
+      final safeReturnRadiusMeters = telemetry.estimatedRangeMeters / 2.0;
+      final warning = distToHome >= (safeReturnRadiusMeters * 0.90);
 
-    if (warning != _pnrWarningActive) {
-      _pnrWarningActive = warning;
-      notifyListeners();
+      if (warning != _pnrWarningActive) {
+        _pnrWarningActive = warning;
+        notifyListeners();
+      }
     }
   }
 

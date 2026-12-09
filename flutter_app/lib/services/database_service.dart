@@ -117,8 +117,83 @@ class DatabaseService {
             value TEXT NOT NULL
           )
         ''');
+
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS action_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            action TEXT NOT NULL,
+            details TEXT NOT NULL
+          )
+        ''');
       },
     );
+  }
+
+  final List<Map<String, String>> _actionLogCache = [];
+
+  /// Records timestamped operator safety actions cleanly without logging secrets/phone numbers (Part H3, F4).
+  Future<void> logOperatorAction(String action, String details) async {
+    final sanitized = details
+        .replaceAll(RegExp(r'\b\d{10,13}\b'), '[REDACTED]')
+        .replaceAll(RegExp(r'(pass|psk|key)=[^\s,;]+', caseSensitive: false), r'$1=[REDACTED]');
+    final entry = <String, String>{
+      'timestamp': DateTime.now().toIso8601String(),
+      'action': action,
+      'details': sanitized,
+    };
+    _actionLogCache.insert(0, entry);
+    if (_actionLogCache.length > 200) {
+      _actionLogCache.removeLast();
+    }
+    if (_isTestEnv || kIsWeb) return;
+    try {
+      final db = await safeDatabase;
+      if (db == null) return;
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS action_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          timestamp TEXT NOT NULL,
+          action TEXT NOT NULL,
+          details TEXT NOT NULL
+        )
+      ''');
+      await db.insert('action_logs', entry);
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, String>>> getOperatorActionLogs({int limit = 40}) async {
+    if (_isTestEnv || kIsWeb) {
+      return _actionLogCache.take(limit).toList();
+    }
+    try {
+      final db = await safeDatabase;
+      if (db != null) {
+        await db.execute('''
+          CREATE TABLE IF NOT EXISTS action_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            action TEXT NOT NULL,
+            details TEXT NOT NULL
+          )
+        ''');
+        final rows = await db.query(
+          'action_logs',
+          orderBy: 'id DESC',
+          limit: limit,
+        );
+        if (rows.isNotEmpty) {
+          return rows
+              .map((r) => <String, String>{
+                    'timestamp': (r['timestamp'] ?? '').toString(),
+                    'action': (r['action'] ?? '').toString(),
+                    'details': (r['details'] ?? '').toString(),
+                  })
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return _actionLogCache.take(limit).toList();
   }
 
   Future<void> logTelemetry(TelemetryData data) async {
@@ -194,13 +269,14 @@ class DatabaseService {
   }
 
   Future<void> clearAllLogs() async {
+    _actionLogCache.clear();
     try {
-      final db = await database;
+      final db = await safeDatabase;
+      if (db == null) return;
       await db.delete('telemetry_logs');
       await db.delete('flow_vectors');
-    } catch (e) {
-      print('[DB] Error clearing logs: $e');
-    }
+      await db.delete('action_logs');
+    } catch (_) {}
   }
 
   // 1-Click CSV Export generating River_Log_YYYYMMDD_HHMM.csv

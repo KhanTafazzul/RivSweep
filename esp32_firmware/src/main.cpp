@@ -34,6 +34,8 @@ String g_ownerMobile = DEFAULT_OWNER_MOBILE;
 String g_ownerWhatsapp = DEFAULT_OWNER_WA;
 String g_ownerInstagram = DEFAULT_OWNER_IG;
 String g_ownerEmail = DEFAULT_OWNER_EMAIL;
+String g_displayProfile = "auto";
+bool g_softApOk = false;
 
 // Dual Serial Line Buffer & Telemetry Timing
 String serialLineBuffer = "";
@@ -81,6 +83,7 @@ void loadNvsProfile() {
     g_ownerWhatsapp = prefs.getString("owner_wa", DEFAULT_OWNER_WA);
     g_ownerInstagram = prefs.getString("owner_ig", DEFAULT_OWNER_IG);
     g_ownerEmail = prefs.getString("owner_email", DEFAULT_OWNER_EMAIL);
+    g_displayProfile = prefs.getString("disp_prof", "auto");
 }
 
 void applySoftAp() {
@@ -91,6 +94,7 @@ void applySoftAp() {
     WiFi.mode(WIFI_AP);
     WiFi.softAPConfig(local_ip, gateway, subnet);
     bool apStarted = WiFi.softAP(g_softApSsid.c_str(), g_softApPass.c_str(), AP_CHANNEL, 0, AP_MAX_CONN);
+    g_softApOk = apStarted;
     if (apStarted) {
         Serial.printf("[WIFI] SoftAP '%s' active at %s:%d\n",
                       g_softApSsid.c_str(), WiFi.softAPIP().toString().c_str(), WS_PORT);
@@ -126,7 +130,7 @@ void setup() {
     nav.begin();
 
 #if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
-    displayUi.begin();
+    displayUi.begin(g_displayProfile);
 #endif
 
     // 2. Configure Wi-Fi SoftAP
@@ -174,11 +178,19 @@ void loop() {
     DisplaySnapshot snap{
         g_boatName,
         g_softApSsid,
+        g_softApPass,
         String(nav.getModeString()),
         String(nav.getRthStage()),
         String(FIRMWARE_VERSION),
         nav.getRthSeq(),
         (int)webSocket.connectedClients(),
+        g_softApOk,
+        sensors.isImuConnected(),
+        sensors.isGpsConnected(),
+        sensors.isBatteryConnected(),
+        sensors.isTempConnected(),
+        sensors.isTurbidityConnected(),
+        sensors.getSensorErrorSummary(),
         sensors.hasGpsFix(),
         sensors.hasGpsFix() ? sensors.getLat() : 0.0,
         sensors.hasGpsFix() ? sensors.getLng() : 0.0,
@@ -335,6 +347,13 @@ void processCommand(const String& jsonStr) {
             g_ownerEmail = String(oEmail);
             prefs.putString("owner_email", g_ownerEmail);
         }
+        bool dispChanged = false;
+        const char* dProf = doc["display_profile"] | "";
+        if (strlen(dProf) > 0 && String(dProf) != g_displayProfile) {
+            g_displayProfile = String(dProf);
+            prefs.putString("disp_prof", g_displayProfile);
+            dispChanged = true;
+        }
 
         if (apChanged) {
             applySoftAp();
@@ -342,8 +361,25 @@ void processCommand(const String& jsonStr) {
 #if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
         displayUi.invalidate();
 #endif
-        Serial.printf("[BOOT_CHECK] Provisioned '%s' (AP=%s)\n",
-                      g_boatName.c_str(), g_softApSsid.c_str());
+        Serial.printf("[BOOT_CHECK] Provisioned '%s' (AP=%s, disp=%s)\n",
+                      g_boatName.c_str(), g_softApSsid.c_str(), g_displayProfile.c_str());
+        if (dispChanged) {
+            delay(250);
+            ESP.restart();
+        }
+        return;
+    }
+
+    if (strcmp(cmd, "set_display_profile") == 0) {
+        const char* dProf = doc["display_profile"] | "auto";
+        String nextProf = String(dProf);
+        if (nextProf.length() > 0 && nextProf != g_displayProfile) {
+            g_displayProfile = nextProf;
+            prefs.putString("disp_prof", g_displayProfile);
+            Serial.printf("[DISPLAY] Profile saved '%s', rebooting...\n", g_displayProfile.c_str());
+            delay(200);
+            ESP.restart();
+        }
         return;
     }
 
@@ -480,7 +516,19 @@ void broadcastTelemetry() {
     doc["max_dist_m"]       = nav.getMaxDistance();
     doc["limit_enabled"]    = nav.isLimitEnabled();
     doc["limit_triggered"]  = nav.isLimitTriggered();
+    doc["imu_ok"]           = sensors.isImuConnected();
+    doc["gps_ok"]           = sensors.isGpsConnected();
+    doc["batt_ok"]          = sensors.isBatteryConnected();
+    doc["temp_ok"]          = sensors.isTempConnected();
+    doc["turb_ok"]          = sensors.isTurbidityConnected();
+    doc["sensor_err"]       = sensors.getSensorErrorSummary();
     doc["fw_ver"]           = FIRMWARE_VERSION;
+    doc["display_profile"]  = g_displayProfile;
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+    doc["display_driver"]   = displayUi.getActiveDriverName();
+#else
+    doc["display_driver"]   = "none";
+#endif
     doc["chip"]             =
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
         "esp32s3";
@@ -538,6 +586,12 @@ void setupOtaServer() {
             "esp32-4inch";
 #else
             "esp32";
+#endif
+        doc["display_profile"] = g_displayProfile;
+#if defined(DISPLAY_4INCH) || defined(DISPLAY_7INCH)
+        doc["display_driver"] = displayUi.getActiveDriverName();
+#else
+        doc["display_driver"] = "none";
 #endif
         doc["free_sketch_space"] = ESP.getFreeSketchSpace();
         String resp;

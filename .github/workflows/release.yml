@@ -33,7 +33,7 @@ jobs:
       - name: Build Firmware for All 5 ESP32 Variants
         run: |
           cd esp32_firmware
-          pio run -e esp32 -e esp32s3 -e esp32c3 -e esp32s2 -e esp32c6
+          pio run -e esp32 -e esp32s3 -e esp32c3 -e esp32s2 -e esp32c6 -e esp32_display_4inch -e esp32s3_display_4inch -e esp32_display_7inch -e esp32s3_display_7inch
 
       - name: Upload ESP32 Artifacts
         uses: actions/upload-artifact@v4
@@ -303,4 +303,5 @@ jobs:
             release_assets/RivSweep-GCS-Web.zip
             release_assets/RivSweep-GCS-Android.apk
           fail_on_unmatched_files: false
+          overwrite_files: true
           generate_release_notes: true

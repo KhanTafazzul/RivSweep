@@ -199,12 +199,26 @@
 // ====================================================================
 // OPTIONAL ON-BOARD TOUCH DISPLAY SPI / I2C PINOUT (4" & 7")
 // ====================================================================
-#define TFT_SPI_SCK           18
-#define TFT_SPI_MOSI          23
-#define TFT_SPI_MISO          19
-#define TFT_PIN_CS            15
-#define TFT_PIN_DC            5
-#define TFT_PIN_RST           -1
-#define TFT_TOUCH_CS          13
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  #define TFT_SPI_HOST          SPI2_HOST
+  #define TFT_SPI_SCK           12
+  #define TFT_SPI_MOSI          11
+  #define TFT_SPI_MISO          13
+  #define TFT_PIN_CS            10
+  #define TFT_PIN_DC            9
+  #define TFT_PIN_RST           46
+  #define TFT_PIN_BL            4
+  #define TFT_TOUCH_CS          14
+#else
+  #define TFT_SPI_HOST          VSPI_HOST
+  #define TFT_SPI_SCK           18
+  #define TFT_SPI_MOSI          23
+  #define TFT_SPI_MISO          19
+  #define TFT_PIN_CS            15
+  #define TFT_PIN_DC            5
+  #define TFT_PIN_RST           -1
+  #define TFT_PIN_BL            21
+  #define TFT_TOUCH_CS          13
+#endif
 
 #endif // CONFIG_H

@@ -1,8 +1,9 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../services/compass_heading_service.dart';
 
 // ====================================================================
-// 1. TOP-DOWN RIVSWEEP CATAMARAN MAP MARKER
+// 1. TOP-DOWN RIVSWEEP CATAMARAN MAP MARKER & HEADING STICK (PARTS B3, D3-D7)
 // ====================================================================
 
 class CatamaranMapMarker extends StatefulWidget {
@@ -16,6 +17,8 @@ class CatamaranMapMarker extends StatefulWidget {
   final bool hasLiveFeed;
   final double size;
   final bool showRadarCone;
+  final HeadingSolution? headingSolution;
+  final String lastSeenAgeText;
 
   const CatamaranMapMarker({
     super.key,
@@ -29,6 +32,8 @@ class CatamaranMapMarker extends StatefulWidget {
     this.hasLiveFeed = true,
     this.size = 56.0,
     this.showRadarCone = true,
+    this.headingSolution,
+    this.lastSeenAgeText = 'unknown',
   });
 
   @override
@@ -40,6 +45,14 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
   late AnimationController _animController;
   double _smoothYaw = 0.0;
 
+  bool _shouldAnimate() =>
+      widget.hasLiveFeed &&
+      (widget.speed > 0.1 ||
+          widget.leftPwm.abs() > 20 ||
+          widget.rightPwm.abs() > 20 ||
+          widget.mode == 'ANCHOR' ||
+          widget.conveyorState != 0);
+
   @override
   void initState() {
     super.initState();
@@ -47,7 +60,10 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat();
+    );
+    if (_shouldAnimate()) {
+      _animController.repeat();
+    }
   }
 
   @override
@@ -57,6 +73,12 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
       // Shortest-arc angular interpolation to prevent 359° -> 0° spin-around
       final diff = ((widget.yaw - _smoothYaw + 540) % 360) - 180;
       _smoothYaw += diff;
+    }
+    final animate = _shouldAnimate();
+    if (animate && !_animController.isAnimating) {
+      _animController.repeat();
+    } else if (!animate && _animController.isAnimating) {
+      _animController.stop();
     }
   }
 
@@ -94,22 +116,31 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       builder: (context, currentAngle, child) {
+        final stickSolution = widget.headingSolution;
+        final double boxSide = widget.size + 84;
+        final double stickScreenDeg = stickSolution?.screenAngleDeg ?? currentAngle;
+        final Color stickColor = stickSolution?.stickColor ??
+            (widget.hasLiveFeed ? const Color(0xFF30D158) : const Color(0xFF94A3B8));
+        final double tipDist = widget.size * 0.68;
+        final double rad = (stickScreenDeg - 90.0) * pi / 180.0;
+        final Offset tipOffset = Offset(cos(rad) * tipDist, sin(rad) * tipDist);
+
         return Opacity(
-          opacity: widget.hasLiveFeed ? 1.0 : 0.55,
+          opacity: widget.hasLiveFeed ? 1.0 : 0.60,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: widget.size + 40,
-                height: widget.size + 40,
+                width: boxSide,
+                height: boxSide,
                 child: AnimatedBuilder(
                   animation: _animController,
                   builder: (context, _) {
                     return Stack(
                       alignment: Alignment.center,
                       children: [
-                        // Concentric water ripples when moving or holding anchor
-                        if (isMoving || isAnchored)
+                        // Concentric water ripples only when live and moving/anchored
+                        if (widget.hasLiveFeed && (isMoving || isAnchored))
                           CustomPaint(
                             size: Size(widget.size + 40, widget.size + 40),
                             painter: _WaterRipplePainter(
@@ -118,48 +149,95 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
                             ),
                           ),
 
+                        // Heading Stick Arrow (Parts D3, D5, D7)
+                        CustomPaint(
+                          size: Size(boxSide, boxSide),
+                          painter: _HeadingStickPainter(
+                            angleDeg: stickScreenDeg,
+                            stickLength: tipDist,
+                            color: stickColor,
+                          ),
+                        ),
+
                         // Rotated Catamaran Body + Sight Cone + Headlights
                         Transform.rotate(
-                          angle: currentAngle * pi / 180.0,
+                          angle: stickScreenDeg * pi / 180.0,
                           child: CustomPaint(
                             size: Size(widget.size, widget.size),
                             painter: _CatamaranPainter(
-                              statusColor: statusColor,
-                              headlightsOn: widget.headlights,
-                              conveyorState: widget.conveyorState,
+                              statusColor: widget.hasLiveFeed ? statusColor : const Color(0xFF94A3B8),
+                              headlightsOn: widget.hasLiveFeed && widget.headlights,
+                              conveyorState: widget.hasLiveFeed ? widget.conveyorState : 0,
                               animProgress: _animController.value,
-                              leftPwm: widget.leftPwm,
-                              rightPwm: widget.rightPwm,
-                              showRadarCone: widget.showRadarCone,
+                              leftPwm: widget.hasLiveFeed ? widget.leftPwm : 0,
+                              rightPwm: widget.hasLiveFeed ? widget.rightPwm : 0,
+                              showRadarCone: widget.hasLiveFeed && widget.showRadarCone,
                             ),
                           ),
                         ),
+
+                        // Tip Label ("247° WSW" or stale "12 s ago") (Parts D3, D7)
+                        if (stickSolution != null)
+                          Transform.translate(
+                            offset: Offset(
+                              tipOffset.dx * 1.12,
+                              tipOffset.dy * 1.12,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xD90B121C),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: stickColor.withOpacity(0.9), width: 1.0),
+                              ),
+                              child: Text(
+                                !stickSolution.isAvailable
+                                    ? 'NO IMU'
+                                    : (stickSolution.stickStatus == HeadingStickStatus.staleGrey
+                                        ? '${stickSolution.cardinalText} • ${stickSolution.ageText}'
+                                        : stickSolution.cardinalText),
+                                style: TextStyle(
+                                  color: stickColor,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
                       ],
                     );
                   },
                 ),
               ),
 
-              // Offline "LAST KNOWN" pill badge (offset 8px below hull, never overlapping)
+              // Greyed Last-Known Age Pill when disconnected / stale (Part B3)
               if (!widget.hasLiveFeed) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: const Color(0xCC0F172A),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0x6664748B), width: 1.0),
+                    border: Border.all(color: const Color(0x8894A3B8), width: 1.0),
                     boxShadow: const [
                       BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 2)),
                     ],
                   ),
-                  child: const Text(
-                    'LAST KNOWN',
-                    style: TextStyle(
-                      color: Color(0xFFCBD5E1),
+                  child: Text(
+                    'last seen ${widget.lastSeenAgeText}',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFFE2E8F0),
                       fontSize: 8.5,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.6,
+                      letterSpacing: 0.3,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -507,5 +585,51 @@ class _WaterRipplePainter extends CustomPainter {
   @override
   bool shouldRepaint(_WaterRipplePainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+class _HeadingStickPainter extends CustomPainter {
+  final double angleDeg;
+  final double stickLength;
+  final Color color;
+
+  _HeadingStickPainter({
+    required this.angleDeg,
+    required this.stickLength,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2.0, size.height / 2.0);
+    final rad = (angleDeg - 90.0) * pi / 180.0;
+    final tip = center + Offset(cos(rad) * stickLength, sin(rad) * stickLength);
+
+    final shaftPaint = Paint()
+      ..color = color
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawLine(center, tip, shaftPaint);
+
+    // Crisp triangular arrowhead pointing along direction of travel
+    const headLen = 9.0;
+    const spreadRad = 0.48;
+    final leftWing = tip - Offset(cos(rad - spreadRad) * headLen, sin(rad - spreadRad) * headLen);
+    final rightWing = tip - Offset(cos(rad + spreadRad) * headLen, sin(rad + spreadRad) * headLen);
+
+    final headPath = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(leftWing.dx, leftWing.dy)
+      ..lineTo(rightWing.dx, rightWing.dy)
+      ..close();
+
+    canvas.drawPath(headPath, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_HeadingStickPainter oldDelegate) =>
+      oldDelegate.angleDeg != angleDeg ||
+      oldDelegate.stickLength != stickLength ||
+      oldDelegate.color != color;
 }
 

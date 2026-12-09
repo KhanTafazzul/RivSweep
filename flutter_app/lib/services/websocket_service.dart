@@ -4,23 +4,28 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/telemetry.dart';
 import 'crypto_service.dart';
 
+/// Unified single-source connection state machine (Part B1).
 enum ConnectionStatus {
   disconnected,
+  searching,
   connecting,
   connected,
+  lost,
 }
 
 class BoatWebSocketService {
   final BoatCryptoService _crypto;
   WebSocketChannel? _channel;
   Timer? _heartbeatTimer;
+  Timer? _connectTimeoutTimer;
   Timer? _reconnectTimer;
 
   String _host = '192.168.4.1';
   int _port = 81;
-  bool _autoReconnect = true;
+  bool _hasEverConnectedInSession = false;
   int _latencyMs = 24;
   DateTime? _lastPingSent;
+  String? _lastError;
 
   ConnectionStatus _status = ConnectionStatus.disconnected;
   final _statusController = StreamController<ConnectionStatus>.broadcast();
@@ -34,10 +39,27 @@ class BoatWebSocketService {
   String get host => _host;
   int get port => _port;
   int get latencyMs => _latencyMs;
+  String? get lastError => _lastError;
 
   void configure({required String host, required int port}) {
     _host = host;
     _port = port;
+  }
+
+  void setSearching() {
+    if (_status == ConnectionStatus.disconnected || _status == ConnectionStatus.lost) {
+      _lastError = null;
+      _setStatus(ConnectionStatus.searching);
+    }
+  }
+
+  void markLost([String? reason]) {
+    _stopHeartbeat();
+    _connectTimeoutTimer?.cancel();
+    _channel?.sink.close();
+    _channel = null;
+    if (reason != null) _lastError = reason;
+    _setStatus(ConnectionStatus.lost);
   }
 
   void connect() {
@@ -45,8 +67,20 @@ class BoatWebSocketService {
       return;
     }
 
+    _lastError = null;
     _setStatus(ConnectionStatus.connecting);
     _reconnectTimer?.cancel();
+    _connectTimeoutTimer?.cancel();
+
+    // Prevent endless connecting spinner (Part B1, B5)
+    _connectTimeoutTimer = Timer(const Duration(seconds: 6), () {
+      if (_status == ConnectionStatus.connecting || _status == ConnectionStatus.searching) {
+        _lastError = 'Connection timed out reaching ws://$_host:$_port. Verify Boat Wi-Fi and tap Retry.';
+        _channel?.sink.close();
+        _channel = null;
+        _setStatus(_hasEverConnectedInSession ? ConnectionStatus.lost : ConnectionStatus.disconnected);
+      }
+    });
 
     final wsUrl = Uri.parse('ws://$_host:$_port');
     try {
@@ -54,30 +88,34 @@ class BoatWebSocketService {
 
       _channel!.stream.listen(
         (message) {
+          _connectTimeoutTimer?.cancel();
+          _hasEverConnectedInSession = true;
+          _lastError = null;
           if (_status != ConnectionStatus.connected) {
             _setStatus(ConnectionStatus.connected);
             _startHeartbeat();
           }
           _handleIncomingMessage(message.toString());
         },
-        onError: (error) {
-          print('[WS] Error: $error');
-          _handleDisconnect();
+        onError: (_) {
+          _lastError = 'WebSocket link interrupted';
+          _handleDisconnect(wasError: true);
         },
         onDone: () {
-          print('[WS] Connection closed');
-          _handleDisconnect();
+          _handleDisconnect(wasError: false);
         },
         cancelOnError: true,
       );
-    } catch (e) {
-      print('[WS] Connect exception: $e');
-      _handleDisconnect();
+    } catch (_) {
+      _lastError = 'Unable to open WebSocket to $_host:$_port';
+      _handleDisconnect(wasError: true);
     }
   }
 
   void disconnect() {
-    _autoReconnect = false;
+    _hasEverConnectedInSession = false;
+    _lastError = null;
+    _connectTimeoutTimer?.cancel();
     _stopHeartbeat();
     _reconnectTimer?.cancel();
     _channel?.sink.close();
@@ -85,19 +123,14 @@ class BoatWebSocketService {
     _setStatus(ConnectionStatus.disconnected);
   }
 
-  void _handleDisconnect() {
+  void _handleDisconnect({bool wasError = false}) {
+    _connectTimeoutTimer?.cancel();
     _stopHeartbeat();
     _channel = null;
-    _setStatus(ConnectionStatus.disconnected);
-
-    if (_autoReconnect) {
-      _reconnectTimer?.cancel();
-      _reconnectTimer = Timer(const Duration(seconds: 3), () {
-        if (_status == ConnectionStatus.disconnected) {
-          connect();
-        }
-      });
-    }
+    final nextState = (_hasEverConnectedInSession || (wasError && _status == ConnectionStatus.connected))
+        ? ConnectionStatus.lost
+        : ConnectionStatus.disconnected;
+    _setStatus(nextState);
   }
 
   void _setStatus(ConnectionStatus newStatus) {

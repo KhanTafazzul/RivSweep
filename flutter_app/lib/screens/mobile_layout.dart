@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
-import '../screens/esp_firmware_center_page.dart';
 import '../widgets/glass_control_dock.dart';
 import '../widgets/hud_pills.dart';
 import '../widgets/joystick_pad.dart';
@@ -48,14 +47,14 @@ class _MobileLayoutState extends State<MobileLayout> {
 
           // 2. Sliding Safety Alert Banner
           HudSafetyAlertBanner(
-            top: topInset + 96,
+            top: topInset + 104,
             left: 10,
             right: 10,
           ),
 
-          // 3. Top Floating Liquid Glass HUD (Two Compact Stacked Capsules)
+          // 3. Top Floating Liquid Glass HUD (Lowered cleanly below transparent status bar)
           Positioned(
-            top: topInset + 6,
+            top: topInset + 12,
             left: 8,
             right: 8,
             child: Column(
@@ -88,6 +87,8 @@ class _MobileLayoutState extends State<MobileLayout> {
                       const SizedBox(width: 4),
                       DynamicRthPill(
                         isRthActive: boat.telemetry.mode == 'RTH',
+                        isDisabled: !boat.areDriveControlsEnabled,
+                        disabledReason: boat.controlDisabledReason,
                         onTap: () => boat.toggleRth(),
                         compact: true,
                       ),
@@ -95,10 +96,10 @@ class _MobileLayoutState extends State<MobileLayout> {
                       DynamicStopStartPill(
                         isStopped: boat.telemetry.mode == 'STOP',
                         isPaused: mission.missionStatus == MissionStatus.paused,
-                        onTap: () => boat.toggleStopStart(
-                          onResumeMission: () => mission.resumeMission(boat),
-                          onPauseMission: () => mission.pauseMission(boat),
-                        ),
+                        onTap: () {
+                          mission.pauseMission(boat);
+                          boat.emergencyStop();
+                        },
                         compact: true,
                       ),
                     ],
@@ -130,6 +131,10 @@ class _MobileLayoutState extends State<MobileLayout> {
             bottom: 112,
             child: LiquidGlassJoystick(
               size: 138,
+              isDisabled: !boat.areDriveControlsEnabled || !boat.isArmed,
+              disabledReason: !boat.areDriveControlsEnabled
+                  ? (boat.controlDisabledReason ?? 'Not connected')
+                  : 'Tap ARMED to drive',
               onDirectionChanged: (x, y) => boat.sendManualDrive(x, y),
             ),
           ),
@@ -143,7 +148,11 @@ class _MobileLayoutState extends State<MobileLayout> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 LiquidGlassButton(
-                  onTap: () => boat.cycleConveyor(),
+                  onTap: boat.areDriveControlsEnabled ? () => boat.cycleConveyor() : null,
+                  isDisabled: !boat.areDriveControlsEnabled,
+                  tooltip: boat.areDriveControlsEnabled
+                      ? 'Cycle conveyor (FWD / Stop conveyor / REV)'
+                      : (boat.controlDisabledReason ?? 'Not connected'),
                   borderRadius: BorderRadius.circular(14),
                   isSelected: boat.telemetry.conveyor != 0,
                   activeColor: LiquidGlassTheme.accentRiverOlive,
@@ -156,31 +165,58 @@ class _MobileLayoutState extends State<MobileLayout> {
                       Text(
                         boat.telemetry.conveyor == 1
                             ? 'FWD'
-                            : (boat.telemetry.conveyor == -1 ? 'REV' : 'STOP'),
+                            : (boat.telemetry.conveyor == -1 ? 'REV' : 'Stop conveyor'),
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 6),
-                LiquidGlassButton(
-                  onTap: () => boat.toggleAnchor(),
-                  isSelected: boat.telemetry.mode == 'ANCHOR',
-                  activeColor: LiquidGlassTheme.accentAmberWarn,
-                  borderRadius: BorderRadius.circular(14),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.anchor, size: 14, color: LiquidGlassTheme.accentAmberWarn),
-                      const SizedBox(width: 4),
-                      Text(
-                        boat.telemetry.mode == 'ANCHOR' ? 'RELEASE' : 'ANCHOR',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
-                      ),
-                    ],
+                if (boat.telemetry.mode == 'ANCHOR')
+                  LiquidGlassHoldButton(
+                    isDisabled: !boat.areDriveControlsEnabled,
+                    accentColor: LiquidGlassTheme.accentAmberWarn,
+                    borderRadius: BorderRadius.circular(14),
+                    height: 34,
+                    tooltip: boat.areDriveControlsEnabled
+                        ? 'Hold 1.5s to release anchor'
+                        : (boat.controlDisabledReason ?? 'Not connected'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    onConfirmed: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.anchor, size: 14, color: LiquidGlassTheme.accentAmberWarn),
+                        SizedBox(width: 4),
+                        Text(
+                          'HOLD RELEASE',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  LiquidGlassButton(
+                    onTap: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
+                    isDisabled: !boat.areDriveControlsEnabled,
+                    activeColor: LiquidGlassTheme.accentAmberWarn,
+                    borderRadius: BorderRadius.circular(14),
+                    tooltip: boat.areDriveControlsEnabled
+                        ? 'Engage anchor hold'
+                        : (boat.controlDisabledReason ?? 'Not connected'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.anchor, size: 14, color: LiquidGlassTheme.accentAmberWarn),
+                        SizedBox(width: 4),
+                        Text(
+                          'ANCHOR',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -223,10 +259,6 @@ class _MobileLayoutState extends State<MobileLayout> {
                           Icons.memory_rounded,
                         ],
                         onSelect: (idx) {
-                          if (idx == 3) {
-                            EspFirmwareCenterPage.open(context);
-                            return;
-                          }
                           setState(() => _selectedTab = idx);
                         },
                         height: 42,

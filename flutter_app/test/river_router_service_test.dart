@@ -135,5 +135,23 @@ void main() {
       expect(route3.length, greaterThan(2));
       expect(route3.length, lessThanOrEqualTo(28));
     });
+
+    test('Upper Gomti U-bend (tablet screenshot coordinates) routes along water bend', () {
+      const boatU = LatLng(26.888943, 80.911547);
+      const homeU = LatLng(26.885696, 80.903201);
+
+      final routeU = RiverRouterService.computeWaterRoute(
+        startBoat: boatU,
+        targetHome: homeU,
+      );
+
+      expect(routeU.length, greaterThan(2));
+      expect(routeU.length, lessThanOrEqualTo(28));
+      for (final p in routeU) {
+        expect(RiverRouterService.isPointInPolygon(p, RiverRouterService.kDefaultGomtiRiverPolygon), isTrue);
+      }
+      // Route must go around north apex (>= 26.8905), never straight across land peninsula
+      expect(routeU.any((p) => p.latitude >= 26.8905), isTrue);
+    });
   });
 }

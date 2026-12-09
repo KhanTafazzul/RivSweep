@@ -555,7 +555,11 @@ class _FirstRunSetupDialogState extends State<FirstRunSetupDialog> {
               ),
               const SizedBox(height: 10),
               _credRow('Network SSID:', boat.softApSsid, Icons.wifi),
-              _credRow('Security Password:', boat.softApPass, Icons.key),
+              _credRow(
+                'Security Password:',
+                boat.softApPass.trim().isNotEmpty ? '•••••••• (hidden — view in Settings)' : 'Generated during USB setup',
+                Icons.key,
+              ),
               _credRow('Static IP Address:', '192.168.4.1', Icons.dns),
               _credRow('WebSocket Port:', '81 (AES-256 encrypted)', Icons.lock),
               _credRow('Wireless OTA Port:', '80 (Dual-Bank HTTP)', Icons.system_update_alt),

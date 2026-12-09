@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/boat_provider.dart';
@@ -11,6 +12,17 @@ import 'widgets/usb_esp32_slide_popup.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
   DatabaseService.instance.ensurePlatformInitializedSync();
 
   // Catch synchronous and framework build errors
@@ -127,18 +139,28 @@ class RiverBoatApp extends StatelessWidget {
           fontFamily: 'Roboto',
         ),
         builder: (context, child) {
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              if (child != null) child,
-              Overlay(
-                initialEntries: [
-                  OverlayEntry(
-                    builder: (_) => const UsbEsp32SlidePopup(),
-                  ),
-                ],
-              ),
-            ],
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: const SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.light,
+              statusBarBrightness: Brightness.dark,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarIconBrightness: Brightness.light,
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (child != null) child,
+                Overlay(
+                  initialEntries: [
+                    OverlayEntry(
+                      builder: (_) => const UsbEsp32SlidePopup(),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           );
         },
         home: const LiquidGlassSplashScreen(),

@@ -171,7 +171,8 @@ class HudConnectionPill extends StatelessWidget {
     final boat = context.watch<BoatProvider>();
     final status = boat.connectionStatus;
     final isDemo = boat.isDemoMode;
-    final isConnecting = boat.isOneClickConnecting || status == ConnectionStatus.connecting;
+    final isSearching = status == ConnectionStatus.searching;
+    final isConnecting = status == ConnectionStatus.connecting;
 
     Color border;
     Color dotColor;
@@ -184,23 +185,33 @@ class HudConnectionPill extends StatelessWidget {
       dotColor = LiquidGlassTheme.accentDemoPurple;
       iconData = Icons.smart_toy_outlined;
       label = compact ? 'DEMO' : 'Demo • ${boat.boatName}';
-    } else if (boat.isConnected) {
+    } else if (boat.hasLiveFeed && boat.isConnected) {
       border = LiquidGlassTheme.accentRiverOlive;
       dotColor = LiquidGlassTheme.accentRiverOlive;
       iconData = Icons.wifi_rounded;
       label = compact
           ? 'WI-FI ${boat.latencyMs}ms'
           : 'CONNECTED • WI-FI (${boat.latencyMs}ms) • ${boat.boatName}';
-    } else if (boat.isUsbConnected) {
+    } else if (boat.hasLiveFeed && boat.isUsbConnected) {
       border = LiquidGlassTheme.accentCyanNav;
       dotColor = LiquidGlassTheme.accentCyanNav;
       iconData = Icons.usb_rounded;
       label = compact ? 'USB LINK' : 'CONNECTED • USB • ${boat.boatName}';
+    } else if (isSearching) {
+      border = LiquidGlassTheme.accentCyanNav;
+      dotColor = LiquidGlassTheme.accentCyanNav;
+      label = compact ? 'SEARCHING' : 'SEARCHING...';
+      showSpinner = true;
     } else if (isConnecting) {
       border = LiquidGlassTheme.accentAmberWarn;
       dotColor = LiquidGlassTheme.accentAmberWarn;
       label = compact ? 'LINKING...' : 'CONNECTING...';
       showSpinner = true;
+    } else if (status == ConnectionStatus.lost) {
+      border = LiquidGlassTheme.accentCoralDanger;
+      dotColor = LiquidGlassTheme.accentCoralDanger;
+      iconData = Icons.signal_wifi_bad_rounded;
+      label = compact ? 'LOST' : 'LINK LOST • RETRY';
     } else {
       border = LiquidGlassTheme.accentCyanNav;
       dotColor = LiquidGlassTheme.accentCyanNav;
@@ -213,21 +224,31 @@ class HudConnectionPill extends StatelessWidget {
       children: [
         LiquidGlassButton(
           height: compact ? 30 : 36,
-          onTap: () {
-            if (boat.isConnected || boat.isUsbConnected || isDemo) {
-              ConnectionPage.open(context);
-            } else {
-              boat.connectOneClick();
-            }
-          },
-          backgroundColor: (!boat.hasLiveFeed && !isConnecting)
+          onTap: (isSearching || isConnecting)
+              ? null
+              : () async {
+                  if (boat.hasLiveFeed || isDemo) {
+                    ConnectionPage.open(context);
+                  } else {
+                    final ok = await boat.connectOneClick();
+                    if (!ok && context.mounted && boat.connectionError != null) {
+                      LiquidGlassToast.show(
+                        context,
+                        boat.connectionError!,
+                        icon: Icons.wifi_off_rounded,
+                        accentColor: LiquidGlassTheme.accentAmberWarn,
+                      );
+                    }
+                  }
+                },
+          backgroundColor: (!boat.hasLiveFeed && !isConnecting && !isSearching)
               ? LiquidGlassTheme.accentCyanNav.withOpacity(0.18)
               : null,
           borderColor: border,
           padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 11, vertical: 4),
           tooltip: boat.hasLiveFeed
               ? 'Open Connection Settings'
-              : '1-Click Connect via USB Serial & Boat Wi-Fi',
+              : 'Detect Boat Wi-Fi SSID & Connect to RivSweep',
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -263,10 +284,60 @@ class HudConnectionPill extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
+        // Persistent ARM / DISARM status indicator pill (Part A2)
+        LiquidGlassButton(
+          height: compact ? 30 : 36,
+          isDisabled: !boat.hasLiveFeed,
+          borderColor: boat.isArmed
+              ? LiquidGlassTheme.accentAmberWarn
+              : Colors.white30,
+          backgroundColor: boat.isArmed
+              ? LiquidGlassTheme.accentAmberWarn.withOpacity(0.24)
+              : null,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 10, vertical: 4),
+          tooltip: !boat.hasLiveFeed
+              ? (boat.controlDisabledReason ?? 'Not connected')
+              : (boat.isArmed
+                  ? 'Motors ARMED (auto-disarms after 60s idle or link loss) — Tap to Disarm'
+                  : 'Motors DISARMED (0 thrust) — Tap to Arm propulsion'),
+          onTap: !boat.hasLiveFeed
+              ? null
+              : () => boat.isArmed ? boat.disarm(reason: 'HUD toggle') : boat.arm(),
+          child: Text(
+            boat.isArmed ? 'ARMED' : 'DISARMED',
+            style: TextStyle(
+              fontSize: compact ? 9.5 : 10.5,
+              fontWeight: FontWeight.w900,
+              color: boat.isArmed ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textMuted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        // Demo Mode Header Toggle whenever simulated data is active (Part H2)
+        if (isDemo) ...[
+          const SizedBox(width: 4),
+          LiquidGlassButton(
+            height: compact ? 30 : 36,
+            borderColor: LiquidGlassTheme.accentDemoPurple,
+            backgroundColor: LiquidGlassTheme.accentDemoPurple.withOpacity(0.24),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 10, vertical: 4),
+            tooltip: 'Simulated demo telemetry active — tap to exit Demo Mode',
+            onTap: () => boat.toggleDemoMode(false),
+            child: Text(
+              compact ? 'DEMO ON' : 'EXIT DEMO',
+              style: const TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w900,
+                color: LiquidGlassTheme.accentDemoPurple,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(width: 4),
         LiquidGlassOrb(
           size: compact ? 30 : 36,
           accentColor: border.withOpacity(0.75),
-          tooltip: 'Connection Settings',
+          tooltip: 'Connection & Operator Settings',
           onTap: () => ConnectionPage.open(context),
           child: Icon(
             Icons.settings_rounded,
@@ -294,6 +365,7 @@ class HudMaxLimitPill extends StatelessWidget {
 
     return LiquidGlassButton(
       height: compact ? 30 : 36,
+      tooltip: '100 m Safety Geofence: limits RivSweep to 100 m from Home dock, auto-anchoring and readying Return-Home when reached.',
       onTap: () => mission.setMaxLimitEnabled(!isEnabled, boat),
       borderColor: isEnabled ? LiquidGlassTheme.accentAmberWarn : Colors.white24,
       backgroundColor: isEnabled ? LiquidGlassTheme.accentAmberWarn.withOpacity(0.18) : null,
@@ -379,16 +451,31 @@ class HudTelemetryRow extends StatelessWidget {
     final boat = context.watch<BoatProvider>();
     final telemetry = boat.telemetry;
     final hasLive = boat.hasLiveFeed;
+    final status = boat.connectionStatus;
 
-    final String batteryText = hasLive
-        ? (compact
-            ? '${telemetry.batteryPct.toStringAsFixed(0)}%'
-            : '${telemetry.batteryPct.toStringAsFixed(0)}% (${telemetry.estimatedMinutesRemaining}m)')
-        : '--%';
-    final String tempText = hasLive ? '${telemetry.driverTemp.toStringAsFixed(1)}°C' : '--.-°C';
-    final String turbText = hasLive ? '${telemetry.turbidity.toStringAsFixed(1)} NTU' : '-- NTU';
-    final String gpsText = hasLive ? (telemetry.gpsFix ? 'FIX' : 'NO FIX') : 'NO LINK';
-    final String modeText = hasLive ? telemetry.mode : 'OFFLINE';
+    final String batteryText = !hasLive
+        ? 'No data'
+        : (!telemetry.battOk
+            ? 'No sensor'
+            : (compact
+                ? '${telemetry.batteryPct.toStringAsFixed(0)}%'
+                : '${telemetry.batteryPct.toStringAsFixed(0)}% (${telemetry.estimatedMinutesRemaining}m)'));
+    final String tempText = !hasLive
+        ? 'No data'
+        : (!telemetry.tempOk ? 'No sensor' : '${telemetry.driverTemp.toStringAsFixed(1)}°C');
+    final String turbText = !hasLive
+        ? 'No data'
+        : (!telemetry.turbOk ? 'No sensor' : '${telemetry.turbidity.toStringAsFixed(1)} NTU');
+    final String gpsText = !hasLive
+        ? (status == ConnectionStatus.lost ? 'LOST' : 'NO LINK')
+        : (!telemetry.gpsOk ? 'NO GPS' : (telemetry.gpsFix ? 'FIX' : 'NO FIX'));
+    final String modeText = hasLive
+        ? telemetry.mode
+        : (status == ConnectionStatus.lost
+            ? 'LOST'
+            : (status == ConnectionStatus.searching
+                ? 'SEARCHING'
+                : (status == ConnectionStatus.connecting ? 'CONNECTING' : 'OFFLINE')));
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -516,22 +603,31 @@ class HudSafetyAlertBanner extends StatelessWidget {
       alertText = 'GEOFENCE BREACHED — AUTO-RTH TRIGGERED';
       alertColor = LiquidGlassTheme.accentCoralDanger;
       alertIcon = Icons.security_update_warning;
-    } else if (telemetry.mode == 'LOITER') {
+    } else if (boat.deadmanWarning != null) {
+      alertText = boat.deadmanWarning;
+      alertColor = LiquidGlassTheme.accentAmberWarn;
+      alertIcon = Icons.pan_tool_alt_rounded;
+    } else if (telemetry.mode == 'LOITER' && boat.hasLiveFeed) {
       alertText = 'SIGNAL LOST — LOITER HOLD (${boat.loiterSecondsLeft}s before RTH)';
       alertColor = LiquidGlassTheme.accentAmberWarn;
       alertIcon = Icons.signal_wifi_bad;
-    } else if (telemetry.thermalThrottle) {
-      alertText = 'BTS7960 THERMAL THROTTLE (>70°C — PWM CAPPED AT 150)';
+    } else if (boat.hasLiveFeed && telemetry.thermalThrottle) {
+      alertText = 'MOTOR DRIVER TEMP >70°C — SPEED CAPPED';
       alertColor = LiquidGlassTheme.accentAmberWarn;
       alertIcon = Icons.thermostat;
-    } else if (telemetry.jamClearing) {
+    } else if (boat.hasLiveFeed && telemetry.jamClearing) {
       alertText = 'DEBRIS JAM DETECTED — AUTO-REVERSE CLEARING';
       alertColor = LiquidGlassTheme.accentAmberWarn;
       alertIcon = Icons.replay;
-    } else if (mission.pnrWarningActive) {
-      alertText = 'POINT OF NO RETURN REACHED — RETURN HOME RECOMMENDED NOW';
+    } else if (boat.hasLiveFeed && mission.pnrWarningActive) {
+      alertText = 'Point of No Return reached, return home now';
       alertColor = LiquidGlassTheme.accentCoralDanger;
       alertIcon = Icons.battery_alert;
+    } else if (!boat.hasLiveFeed && (mission.pnrWarningActive || boat.hasReceivedTelemetry)) {
+      // Stale / offline fallback note — never show live PNR alert on stale data (Part A4)
+      alertText = 'Last known position, PNR not evaluated';
+      alertColor = LiquidGlassTheme.textMuted;
+      alertIcon = Icons.history_rounded;
     }
 
     if (alertText == null) return const SizedBox.shrink();

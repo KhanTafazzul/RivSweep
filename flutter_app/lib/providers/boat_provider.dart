@@ -4,24 +4,30 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:path/path.dart' as p;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../models/telemetry.dart';
 import '../models/flow_vector.dart';
 import '../services/board_detector_service.dart';
+import '../services/compass_heading_service.dart';
 import '../services/crypto_service.dart';
 import '../services/github_release_service.dart';
 import '../services/serial_service.dart';
 import '../services/usb_flash_service.dart';
 import '../services/websocket_service.dart';
+import '../services/wifi_ssid_service.dart';
 import '../services/database_service.dart';
 import '../services/demo_service.dart';
 import '../services/device_location_service.dart';
 
 class BoatProvider extends ChangeNotifier {
+  static const int kTelemetryFreshMaxMs = 2000;
+  static const int kDeadmanTimeoutMs = 500;
+  static const int kArmIdleDisarmSeconds = 60;
+
   final BoatCryptoService crypto = BoatCryptoService();
   late final BoatWebSocketService ws;
   final DemoService demo = DemoService();
+  DateTime Function() _clock;
 
   TelemetryData _telemetry = TelemetryData.initial();
   ConnectionStatus _connectionStatus = ConnectionStatus.disconnected;
@@ -42,8 +48,28 @@ class BoatProvider extends ChangeNotifier {
   // Boat Identity & NVS Configuration (Multi-Boat Fleet & SoftAP)
   String _boatName = 'RivSweep-01';
   String _softApSsid = 'RiverBoat_Network';
-  String _softApPass = 'rivercleaner';
+  // Empty by default until provisioned per boat or loaded from local NVS setup (Part F2)
+  String _softApPass = '';
   int _usbBoatCounter = 1;
+
+  // Safety, Telemetry Freshness, ARM & Dead-Man Watchdogs (Parts A1, A2, A3, B1, B5)
+  bool _hasReceivedLiveTelemetry = false;
+  DateTime? _lastTelemetryAt;
+  bool _isArmed = false;
+  DateTime? _lastArmedActivityAt;
+  bool _joystickStreamActive = false;
+  DateTime? _lastJoystickUpdateAt;
+  String? _deadmanWarning;
+  String? _detectedWifiSsid;
+  String? _connectionError;
+  Timer? _safetyWatchdogTimer;
+
+  // Compass / Heading Fusion State (Part D)
+  LatLng? _prevHeadingCoord;
+  LatLng? _lastValidBoatCoord;
+  double? _gpsCourseDeg;
+  double? _smoothedHeadingDeg;
+  DateTime? _lastHeadingSampleAt;
 
   // Owner Contact Profile (Added While Flashing -> Display Triple-Tap About Page)
   String _ownerName = 'RivSweep Operator';
@@ -52,6 +78,7 @@ class BoatProvider extends ChangeNotifier {
   String _ownerInstagram = '';
   String _ownerEmail = '';
   Esp32HardwareTarget _hardwareTarget = Esp32HardwareTarget.standard;
+  Esp32DisplayProfile _displayProfile = Esp32DisplayProfile.auto;
 
   // Dual Transport State (USB Serial + Wi-Fi WebSocket)
   bool _isUsbConnected = false;
@@ -79,16 +106,28 @@ class BoatProvider extends ChangeNotifier {
   StreamSubscription? _serialConnSub;
   VoidCallback? _usbPortListener;
 
-  BoatProvider() {
+  BoatProvider({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
     ws = BoatWebSocketService(crypto);
     _loadSavedBoatConfig();
+    _safetyWatchdogTimer = Timer.periodic(const Duration(milliseconds: 150), (_) => runSafetyWatchdogTick());
 
     _wsStatusSub = ws.statusStream.listen((status) {
+      if (_isDemoMode) return;
       _connectionStatus = status;
       if (status == ConnectionStatus.connected && _boatName.isNotEmpty) {
         _isOneClickConnecting = false;
         _oneClickStatusText = '';
+        _connectionError = null;
         ws.sendCommand({'cmd': 'set_boat_name', 'boat_name': _boatName});
+      } else if (status == ConnectionStatus.lost || status == ConnectionStatus.disconnected) {
+        _isOneClickConnecting = false;
+        _oneClickStatusText = '';
+        if (ws.lastError != null) {
+          _connectionError = ws.lastError;
+        }
+        if (_isArmed) {
+          disarm(reason: 'Link disconnected');
+        }
       }
       notifyListeners();
     });
@@ -110,6 +149,9 @@ class BoatProvider extends ChangeNotifier {
         if (!_isUsbConnected) {
           _isUsbConnected = true;
         }
+        if (_connectionStatus != ConnectionStatus.connected) {
+          _connectionStatus = ConnectionStatus.connected;
+        }
         _onNewTelemetry(data);
       }
     });
@@ -117,6 +159,10 @@ class BoatProvider extends ChangeNotifier {
     _serialConnSub = BoatSerialService.instance.connectionStream.listen((open) {
       if (_isUsbConnected != open) {
         _isUsbConnected = open;
+        if (!open && ws.status != ConnectionStatus.connected && _connectionStatus == ConnectionStatus.connected) {
+          _connectionStatus = _hasReceivedLiveTelemetry ? ConnectionStatus.lost : ConnectionStatus.disconnected;
+          if (_isArmed) disarm(reason: 'USB cable disconnected');
+        }
         notifyListeners();
       }
     });
@@ -135,7 +181,86 @@ class BoatProvider extends ChangeNotifier {
   bool get isOneClickConnecting => _isOneClickConnecting;
   String get oneClickStatusText => _oneClickStatusText;
   bool get isDemoMode => _isDemoMode;
-  bool get hasLiveFeed => isConnected || isUsbConnected || _isDemoMode;
+  Duration? get telemetryAge => _lastTelemetryAt == null ? null : _clock().difference(_lastTelemetryAt!);
+  bool get isTelemetryFresh =>
+      _lastTelemetryAt != null && _clock().difference(_lastTelemetryAt!).inMilliseconds < kTelemetryFreshMaxMs;
+  bool get hasReceivedTelemetry => _hasReceivedLiveTelemetry;
+  bool get hasLiveFeed => (_isDemoMode || isConnected || isUsbConnected) && isTelemetryFresh;
+  bool get areDriveControlsEnabled => hasLiveFeed;
+  bool get isArmed => _isArmed && hasLiveFeed;
+  String? get deadmanWarning => _deadmanWarning;
+  String? get detectedWifiSsid => _detectedWifiSsid;
+  String? get connectionError => _connectionError;
+  bool get isOnBoatWifi => WifiSsidService.matchesBoatWifi(_detectedWifiSsid, _softApSsid);
+  bool get canStartWifiConnect => isOnBoatWifi || isUsbConnected || _isDemoMode;
+
+  /// One-line safety reason whenever DRIVE / hardware controls are gated (Part A1).
+  String? get controlDisabledReason {
+    if (_connectionStatus == ConnectionStatus.disconnected ||
+        _connectionStatus == ConnectionStatus.searching ||
+        _connectionStatus == ConnectionStatus.connecting) {
+      if (!isUsbConnected && !_isDemoMode) return 'Not connected';
+    }
+    if (_connectionStatus == ConnectionStatus.lost ||
+        (_hasReceivedLiveTelemetry && !isTelemetryFresh)) {
+      return 'Telemetry stale';
+    }
+    if (!hasLiveFeed) return 'Not connected';
+    return null;
+  }
+
+  /// Last known age string displayed beside greyed marker / stale stick (Part B3, D7).
+  String get lastSeenAgeText => _lastTelemetryAt == null
+      ? 'unknown'
+      : CompassHeadingMath.formatAge(telemetryAge ?? Duration.zero);
+
+  /// Safe-state check for RTH route tester (Part A7).
+  bool get isSafeForRouteTest =>
+      hasLiveFeed &&
+      !_isArmed &&
+      _telemetry.speed < 0.25 &&
+      _telemetry.mode != 'RTH' &&
+      _telemetry.mode != 'STOP';
+
+  String? get routeTestDisabledReason {
+    final baseReason = controlDisabledReason;
+    if (baseReason != null) return baseReason;
+    if (_isArmed) return 'Disarm motors first';
+    if (_telemetry.speed >= 0.25) return 'Stop boat before testing';
+    if (_telemetry.mode == 'RTH') return 'Cancel active RTH first';
+    return null;
+  }
+
+  /// Pre-launch boat readiness check summary (Part B4).
+  List<String> get failingPreLaunchChecks {
+    final checks = <String>[];
+    if (!hasLiveFeed || !_telemetry.gpsFix) checks.add('GPS');
+    if (!hasLiveFeed || !_telemetry.imuOk) checks.add('IMU');
+    if (!hasLiveFeed || !_telemetry.battOk || _telemetry.batteryPct <= 25.0) checks.add('Battery');
+    if (hasLiveFeed && _telemetry.tempOk && _telemetry.driverTemp > 70.0) checks.add('Motor Temp');
+    return checks;
+  }
+
+  /// Effective map coordinate for RivSweep marker & camera follow.
+  /// Never jumps to (0.0, 0.0) ocean when connected without a GPS fix.
+  LatLng get effectiveBoatMapPos {
+    if (_telemetry.hasValidGpsCoord) {
+      return LatLng(_telemetry.lat, _telemetry.lng);
+    }
+    return _lastValidBoatCoord ?? DeviceLocationService.instance.currentCoord ?? _homeCoord;
+  }
+
+  bool get isHeadingAvailable =>
+      !hasLiveFeed ||
+      _telemetry.imuOk ||
+      (_telemetry.hasValidGpsCoord && _telemetry.speed > CompassHeadingMath.gpsBlendSpeedThresholdMps);
+
+  String get preLaunchSummaryText {
+    final fails = failingPreLaunchChecks;
+    if (fails.isEmpty) return 'All pre-launch checks passing';
+    return '${fails.length} ${fails.length == 1 ? 'check' : 'checks'} failing: ${fails.join(', ')}';
+  }
+
   String get activeTransportLabel => _isDemoMode
       ? 'DEMO'
       : (isConnected ? 'WI-FI' : (isUsbConnected ? 'USB' : 'OFFLINE'));
@@ -151,6 +276,7 @@ class BoatProvider extends ChangeNotifier {
   String get ownerInstagram => _ownerInstagram;
   String get ownerEmail => _ownerEmail;
   Esp32HardwareTarget get hardwareTarget => _hardwareTarget;
+  Esp32DisplayProfile get displayProfile => _displayProfile;
 
   double get trimLeftMultiplier => (1.0 + (_trimBalance < 0 ? _trimBalance : 0.0)).clamp(0.8, 1.2);
   double get trimRightMultiplier => (1.0 - (_trimBalance > 0 ? _trimBalance : 0.0)).clamp(0.8, 1.2);
@@ -165,8 +291,10 @@ class BoatProvider extends ChangeNotifier {
   String get nextAutoBoatName => 'RivSweep-${_usbBoatCounter.toString().padLeft(2, '0')}';
   int get latencyMs => _isDemoMode ? 24 : ws.latencyMs;
   int get loiterSecondsLeft => _loiterSecondsLeft;
-  double get distanceToHomeMeters =>
-      _haversineMeters(LatLng(_telemetry.lat, _telemetry.lng), _homeCoord);
+  double get distanceToHomeMeters {
+    if (!_telemetry.hasValidGpsCoord) return 0.0;
+    return _haversineMeters(LatLng(_telemetry.lat, _telemetry.lng), _homeCoord);
+  }
 
   Future<void> reloadSavedSettings() => _loadSavedBoatConfig();
 
@@ -193,6 +321,7 @@ class BoatProvider extends ChangeNotifier {
       final savedOwnerIg = await db.getSetting('owner_instagram');
       final savedOwnerEmail = await db.getSetting('owner_email');
       final savedHwTarget = await db.getSetting('esp32_hw_target');
+      final savedDisplayProfile = await db.getSetting('esp32_display_profile');
 
       if (savedOwnerName != null && savedOwnerName.trim().isNotEmpty) {
         _ownerName = savedOwnerName.trim();
@@ -206,6 +335,9 @@ class BoatProvider extends ChangeNotifier {
         if (idx != null && idx >= 0 && idx < Esp32HardwareTarget.values.length) {
           _hardwareTarget = Esp32HardwareTarget.values[idx];
         }
+      }
+      if (savedDisplayProfile != null && savedDisplayProfile.isNotEmpty) {
+        _displayProfile = Esp32DisplayProfileExt.fromSlug(savedDisplayProfile);
       }
 
       if (savedName != null && savedName.trim().isNotEmpty) {
@@ -271,6 +403,16 @@ class BoatProvider extends ChangeNotifier {
     if (_hardwareTarget == target) return;
     _hardwareTarget = target;
     DatabaseService.instance.saveSetting('esp32_hw_target', target.index.toString());
+    notifyListeners();
+  }
+
+  void setDisplayProfile(Esp32DisplayProfile profile) {
+    if (_displayProfile == profile) return;
+    _displayProfile = profile;
+    DatabaseService.instance.saveSetting('esp32_display_profile', profile.slug);
+    if (hasLiveFeed) {
+      _dispatchBoatCommand({'cmd': 'set_display_profile', 'display_profile': profile.slug});
+    }
     notifyListeners();
   }
 
@@ -370,18 +512,135 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void setSpeedLimit(double limit) {
+    if (!areDriveControlsEnabled) return;
     _speedLimit = limit.clamp(0.40, 1.00);
     DatabaseService.instance.saveSetting('speed_limit', _speedLimit.toStringAsFixed(2));
     notifyListeners();
   }
 
+  /// Generates a unique per-boat SoftAP passphrase at setup time (Part F2).
+  String generatePerBoatPassphrase() {
+    final generated = BoatCryptoService.generateSoftApPassword();
+    _softApPass = generated;
+    DatabaseService.instance.saveSetting('softap_pass', generated);
+    notifyListeners();
+    return generated;
+  }
+
+  /// Evaluates compass & heading fusion dynamically against current [mapBearingDeg] (Part D).
+  HeadingSolution evaluateHeadingForBearing(double mapBearingDeg) {
+    final now = _clock();
+    final age = _lastTelemetryAt == null ? const Duration(hours: 1) : now.difference(_lastTelemetryAt!);
+    final dtSec = _lastHeadingSampleAt == null
+        ? 1.0
+        : (now.difference(_lastHeadingSampleAt!).inMilliseconds / 1000.0).clamp(0.05, 10.0);
+    final refPos = effectiveBoatMapPos;
+
+    return CompassHeadingMath.evaluate(
+      imuMagneticYawDeg: _telemetry.yaw,
+      lat: refPos.latitude,
+      lng: refPos.longitude,
+      speedMps: _telemetry.speed,
+      mapBearingDeg: mapBearingDeg,
+      hasLiveTelemetry: hasLiveFeed,
+      telemetryAge: age,
+      gpsCourseDeg: _gpsCourseDeg,
+      previousSmoothedHeadingDeg: _smoothedHeadingDeg ?? _telemetry.yaw,
+      dtSeconds: dtSec,
+      headingSensorAvailable: !hasLiveFeed ||
+          _telemetry.imuOk ||
+          (_telemetry.hasValidGpsCoord && _telemetry.speed > CompassHeadingMath.gpsBlendSpeedThresholdMps),
+    );
+  }
+
+  /// Explicit ARM / DISARM motor gating with 60s idle auto-disarm (Part A2).
+  void arm() {
+    if (!hasLiveFeed) return;
+    _isArmed = true;
+    _lastArmedActivityAt = _clock();
+    _deadmanWarning = null;
+    DatabaseService.instance.logOperatorAction('ARM', 'Motors armed for $_boatName');
+    _dispatchBoatCommand({'cmd': 'arm', 'armed': true});
+    notifyListeners();
+  }
+
+  void disarm({String reason = 'Manual disarm'}) {
+    final wasArmed = _isArmed;
+    _isArmed = false;
+    _joystickStreamActive = false;
+    _leftMotorPwm = 0;
+    _rightMotorPwm = 0;
+    _dispatchBoatCommand({'cmd': 'manual', 'left': 0, 'right': 0});
+    _dispatchBoatCommand({'cmd': 'arm', 'armed': false});
+    if (wasArmed) {
+      DatabaseService.instance.logOperatorAction('DISARM', reason);
+    }
+    notifyListeners();
+  }
+
+  void clearDeadmanWarning() {
+    if (_deadmanWarning != null) {
+      _deadmanWarning = null;
+      notifyListeners();
+    }
+  }
+
+  /// Runs every 150ms (and callable deterministically in tests) to enforce:
+  /// - 2s telemetry freshness & LOST transition (Part A1, B1)
+  /// - Link-loss & 60s idle auto-disarm (Part A2)
+  /// - 500ms joystick dead-man cutoff & warning (Part A3)
+  void runSafetyWatchdogTick() {
+    final now = _clock();
+    bool changed = false;
+
+    if (_hasReceivedLiveTelemetry && _lastTelemetryAt != null) {
+      final staleMs = now.difference(_lastTelemetryAt!).inMilliseconds;
+      if (staleMs >= kTelemetryFreshMaxMs && _connectionStatus == ConnectionStatus.connected && !_isDemoMode) {
+        _connectionStatus = ConnectionStatus.lost;
+        _connectionError = 'Telemetry link stale (>2s). Waiting for signal.';
+        changed = true;
+      }
+    }
+
+    if (!hasLiveFeed && _isArmed) {
+      disarm(reason: 'Telemetry stale / link lost');
+      changed = true;
+    }
+
+    if (_isArmed && _lastArmedActivityAt != null) {
+      if (now.difference(_lastArmedActivityAt!).inSeconds >= kArmIdleDisarmSeconds) {
+        disarm(reason: 'Auto-disarmed after ${kArmIdleDisarmSeconds}s idle');
+        changed = true;
+      }
+    }
+
+    if (_joystickStreamActive && _lastJoystickUpdateAt != null) {
+      if (now.difference(_lastJoystickUpdateAt!).inMilliseconds > kDeadmanTimeoutMs) {
+        _joystickStreamActive = false;
+        _leftMotorPwm = 0;
+        _rightMotorPwm = 0;
+        _deadmanWarning = 'Joystick stream paused (>${kDeadmanTimeoutMs}ms) — motors zeroed';
+        _dispatchBoatCommand({'cmd': 'manual', 'left': 0, 'right': 0});
+        changed = true;
+      }
+    }
+
+    if (changed) notifyListeners();
+  }
+
+  Future<String?> refreshWifiSsid() async {
+    _detectedWifiSsid = await WifiSsidService.instance.getCurrentSsid();
+    notifyListeners();
+    return _detectedWifiSsid;
+  }
+
   void toggleDemoMode(bool enable) {
     _isDemoMode = enable;
+    _connectionError = null;
     if (enable) {
       ws.disconnect();
       final devCoord = DeviceLocationService.instance.currentCoord;
       if (devCoord != null) {
-        // Position simulated boat ~20m offshore from operator's phone/laptop
         final offshoreBoat = LatLng(
           devCoord.latitude + 0.00015,
           devCoord.longitude + 0.00015,
@@ -392,12 +651,18 @@ class BoatProvider extends ChangeNotifier {
         _homeCoord = kDefaultRiverCenter;
         demo.setInitialLocation(kDefaultRiverCenter.latitude, kDefaultRiverCenter.longitude);
       }
-      demo.start();
       _connectionStatus = ConnectionStatus.connected;
+      _hasReceivedLiveTelemetry = true;
+      _lastTelemetryAt = _clock();
+      demo.start();
+      DatabaseService.instance.logOperatorAction('DEMO_ON', 'Demo telemetry started');
     } else {
       demo.stop();
+      disarm(reason: 'Demo mode exited');
+      _lastTelemetryAt = null;
+      _hasReceivedLiveTelemetry = false;
       _connectionStatus = ws.status;
-      ws.connect();
+      DatabaseService.instance.logOperatorAction('DEMO_OFF', 'Demo telemetry stopped');
     }
     notifyListeners();
   }
@@ -421,7 +686,7 @@ class BoatProvider extends ChangeNotifier {
     setPreSharedKey(generated);
   }
 
-  void connectWebSocket([String? host, int? port]) {
+  void connectWebSocket([String? host, int? port]) async {
     if (host != null && port != null) {
       final cleanHost = host.trim().isNotEmpty ? host.trim() : ws.host;
       final safePort = port.clamp(1, 65535);
@@ -429,38 +694,49 @@ class BoatProvider extends ChangeNotifier {
       DatabaseService.instance.saveSetting('ws_host', cleanHost);
       DatabaseService.instance.saveSetting('ws_port', safePort.toString());
     }
-    if (!_isDemoMode) {
-      ws.connect();
+    if (_isDemoMode) return;
+
+    await refreshWifiSsid();
+    if (!canStartWifiConnect) {
+      _connectionError = 'Not on Boat Wi-Fi ($_softApSsid). Join Boat Wi-Fi first, then Retry.';
+      notifyListeners();
+      return;
     }
+    _connectionError = null;
+    ws.connect();
   }
 
   void connect([String? host, int? port]) => connectWebSocket(host, port);
 
   void disconnectWebSocket() {
     if (!_isDemoMode) {
+      disarm(reason: 'Operator disconnected');
       ws.disconnect();
       BoatSerialService.instance.close();
       _isUsbConnected = false;
       _isOneClickConnecting = false;
+      _connectionError = null;
       notifyListeners();
     }
   }
 
-  /// Smart 1-Click Connect Sequence:
-  /// 1. Windows USB Fast-Path (115200 Serial) when ESP32 is plugged in.
-  /// 2. Instant WebSocket probe (`800ms`).
-  /// 3. Windows silent `netsh wlan` temporary XML profile join + 8s WebSocket poll.
-  /// 4. Android Wi-Fi settings fallback + auto-bind poll when user switches back.
+  /// Smart 1-Click Connect Sequence gated by SSID detection (Part B1, B5):
+  /// 1. Searching -> checks USB Serial & detects connected Wi-Fi SSID first.
+  /// 2. Refuses Wi-Fi connect loop unless connected to Boat Wi-Fi (or USB present).
+  /// 3. Bounded 6s connect timeout -> clean Retry message (never infinite spinner).
   Future<bool> connectOneClick() async {
     if (_isOneClickConnecting) return hasLiveFeed;
     if (_isDemoMode) toggleDemoMode(false);
 
     _isOneClickConnecting = true;
-    _oneClickStatusText = 'Connecting...';
+    _connectionError = null;
+    _connectionStatus = ConnectionStatus.searching;
+    _oneClickStatusText = 'Searching Wi-Fi SSID & USB...';
+    ws.setSearching();
     notifyListeners();
 
     try {
-      // Step 1: Windows USB Fast-Path
+      // Step 1: Check USB Serial (Windows wired)
       if (!kIsWeb &&
           Platform.isWindows &&
           !Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -470,61 +746,53 @@ class BoatProvider extends ChangeNotifier {
           final ok = await BoatSerialService.instance.open(activeCom.port, baud: 115200);
           if (ok) {
             _isUsbConnected = true;
+            _connectionStatus = ConnectionStatus.connected;
             _dispatchBoatCommand({'cmd': 'set_boat_name', 'boat_name': _boatName});
             notifyListeners();
+            return true;
           }
         }
       }
 
-      // Step 2: Immediate WebSocket Check (800ms window)
-      connectWebSocket();
-      for (int i = 0; i < 4; i++) {
+      // Step 2: Detect Boat Wi-Fi SSID BEFORE starting WebSocket loop (Part B5)
+      await refreshWifiSsid();
+      if (!isOnBoatWifi) {
+        _connectionStatus = _hasReceivedLiveTelemetry ? ConnectionStatus.lost : ConnectionStatus.disconnected;
+        _connectionError =
+            'Join Boat Wi-Fi ("$_softApSsid") in settings first — current Wi-Fi: ${_detectedWifiSsid ?? "None"}.';
+        return false;
+      }
+
+      // Step 3: Timed WebSocket Connect (6s max, then Retry error — never spins forever)
+      _connectionStatus = ConnectionStatus.connecting;
+      _oneClickStatusText = 'Connecting to RivSweep...';
+      notifyListeners();
+
+      ws.connect();
+      for (int i = 0; i < 12; i++) {
         if (isConnected) {
+          _connectionError = null;
           return true;
         }
-        await Future.delayed(const Duration(milliseconds: 200));
+        await Future.delayed(const Duration(milliseconds: 500));
       }
 
-      if (Platform.environment.containsKey('FLUTTER_TEST')) {
-        return hasLiveFeed;
-      }
-
-      // Step 3: Windows Automatic Wi-Fi Join via temporary netsh WLANProfile XML
-      if (!kIsWeb && Platform.isWindows) {
-        await _joinBoatWifiSilentlyWindows();
-        for (int i = 0; i < 16; i++) {
-          if (isConnected) return true;
-          if (_connectionStatus != ConnectionStatus.connecting) {
-            connectWebSocket();
-          }
-          await Future.delayed(const Duration(milliseconds: 500));
-        }
-        return hasLiveFeed;
-      }
-
-      // Step 4: Android Phone & Tablet — Open Wi-Fi settings if WebSocket unreachable & auto-bind
-      if (!kIsWeb && Platform.isAndroid) {
-        try {
-          final uri = Uri.parse('android.settings.WIFI_SETTINGS');
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri);
-          }
-        } catch (_) {}
-
-        for (int i = 0; i < 30; i++) {
-          if (isConnected) return true;
-          if (_connectionStatus != ConnectionStatus.connecting) {
-            connectWebSocket();
-          }
-          await Future.delayed(const Duration(seconds: 1));
-        }
-      }
-      return hasLiveFeed;
+      _connectionStatus = _hasReceivedLiveTelemetry ? ConnectionStatus.lost : ConnectionStatus.disconnected;
+      _connectionError =
+          ws.lastError ?? 'Timed out connecting to RivSweep at ${ws.host}:${ws.port}. Check Boat Wi-Fi and tap Retry.';
+      return false;
     } finally {
       _isOneClickConnecting = false;
       _oneClickStatusText = '';
       notifyListeners();
     }
+  }
+
+  /// Windows-only explicit helper invoked from Step 1 when operator requests auto-join.
+  Future<bool> joinBoatWifiWindows() async {
+    await _joinBoatWifiSilentlyWindows();
+    await refreshWifiSsid();
+    return isOnBoatWifi;
   }
 
   /// Post-Flash USB Auto-Connect Sequence:
@@ -553,6 +821,9 @@ class BoatProvider extends ChangeNotifier {
     if (serialOk) {
       _isUsbConnected = true;
       if (!preserveExistingNvs) {
+        if (_softApPass.trim().isEmpty) {
+          generatePerBoatPassphrase();
+        }
         await BoatSerialService.instance.sendCommand({
           'cmd': 'provision_boat',
           'boat_name': cleanedName,
@@ -564,8 +835,10 @@ class BoatProvider extends ChangeNotifier {
           'owner_whatsapp': _ownerWhatsapp,
           'owner_instagram': _ownerInstagram,
           'owner_email': _ownerEmail,
+          'display_profile': _displayProfile.slug,
         });
       }
+      DatabaseService.instance.logOperatorAction('USB_CONNECT', 'Post-flash USB link bound on $targetPort');
     }
     notifyListeners();
 
@@ -652,7 +925,49 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void _onNewTelemetry(TelemetryData data) {
+    final now = _clock();
+    final currCoord = LatLng(data.lat, data.lng);
+    if (data.hasValidGpsCoord) {
+      _lastValidBoatCoord = currCoord;
+      if (_prevHeadingCoord != null &&
+          _haversineMeters(_prevHeadingCoord!, currCoord) >= 0.35) {
+        _gpsCourseDeg = _calculateBearing(_prevHeadingCoord!, currCoord);
+      }
+      _prevHeadingCoord = currCoord;
+    }
+
+    final refPos = _lastValidBoatCoord ?? DeviceLocationService.instance.currentCoord ?? _homeCoord;
+    final dtSec = _lastHeadingSampleAt == null
+        ? 1.0
+        : (now.difference(_lastHeadingSampleAt!).inMilliseconds / 1000.0).clamp(0.05, 10.0);
+    final headingOk = data.imuOk ||
+        (data.hasValidGpsCoord && data.speed > CompassHeadingMath.gpsBlendSpeedThresholdMps);
+    final headingEval = CompassHeadingMath.evaluate(
+      imuMagneticYawDeg: data.yaw,
+      lat: refPos.latitude,
+      lng: refPos.longitude,
+      speedMps: data.speed,
+      mapBearingDeg: 0.0,
+      hasLiveTelemetry: true,
+      telemetryAge: Duration.zero,
+      gpsCourseDeg: _gpsCourseDeg,
+      previousSmoothedHeadingDeg: _smoothedHeadingDeg ?? data.yaw,
+      dtSeconds: dtSec,
+      headingSensorAvailable: headingOk,
+    );
+    if (headingOk) {
+      _smoothedHeadingDeg = headingEval.trueHeadingDeg;
+      _lastHeadingSampleAt = now;
+    }
+
     _telemetry = data;
+    _hasReceivedLiveTelemetry = true;
+    _lastTelemetryAt = now;
+    _connectionError = null;
+    if (!_isDemoMode && _connectionStatus != ConnectionStatus.connected && (isConnected || isUsbConnected)) {
+      _connectionStatus = ConnectionStatus.connected;
+    }
+
     if (!_isDemoMode && isConnected) {
       BoardDetectorService.instance.updateFromWifiTelemetry(data);
     }
@@ -718,8 +1033,20 @@ class BoatProvider extends ChangeNotifier {
     }
   }
 
-  // Commands to ESP32
+  // Commands to ESP32 — Fail-safe gated (Parts A1, A2, A3, H3)
   void sendManualDrive(double x, double y) {
+    // Hard safety gate: motors output strictly 0 unless CONNECTED + FRESH TELEMETRY + ARMED
+    if (!areDriveControlsEnabled || !_isArmed) {
+      if (_leftMotorPwm != 0 || _rightMotorPwm != 0) {
+        _leftMotorPwm = 0;
+        _rightMotorPwm = 0;
+        _joystickStreamActive = false;
+        _dispatchBoatCommand({'cmd': 'manual', 'left': 0, 'right': 0});
+        notifyListeners();
+      }
+      return;
+    }
+
     // Skid-steering differential drive mixing:
     final throttle = -y * 255.0 * _speedLimit;
     final turn = x * 255.0 * _speedLimit;
@@ -733,7 +1060,18 @@ class BoatProvider extends ChangeNotifier {
     }
 
     final isZeroStop = (left == 0 && right == 0);
-    final now = DateTime.now();
+    final now = _clock();
+    _lastArmedActivityAt = now;
+
+    if (isZeroStop) {
+      _joystickStreamActive = false;
+      _deadmanWarning = null;
+    } else {
+      _joystickStreamActive = true;
+      _lastJoystickUpdateAt = now;
+      _deadmanWarning = null;
+    }
+
     // Never throttle (0, 0) release commands so PWM always clears cleanly
     if (!isZeroStop && now.difference(_lastDriveDispatch).inMilliseconds < 80) {
       return;
@@ -758,6 +1096,7 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void cycleConveyor() {
+    if (!areDriveControlsEnabled) return;
     int nextState;
     if (_telemetry.conveyor == 1) {
       nextState = 0;
@@ -770,30 +1109,27 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void toggleAnchor() {
+    if (!areDriveControlsEnabled) return;
     if (_telemetry.mode == 'ANCHOR') {
+      DatabaseService.instance.logOperatorAction('RELEASE_ANCHOR', 'Anchor released (hold confirmed)');
       setMode('MANUAL');
     } else {
+      DatabaseService.instance.logOperatorAction('ANCHOR', 'Anchor hold engaged');
       setMode('ANCHOR');
     }
   }
 
   void toggleStopStart({VoidCallback? onResumeMission, VoidCallback? onPauseMission}) {
-    if (_telemetry.mode == 'STOP') {
-      if (onResumeMission != null) {
-        onResumeMission();
-      } else {
-        setMode('MANUAL');
-      }
-    } else {
-      if (onPauseMission != null) {
-        onPauseMission();
-      }
-      emergencyStop();
+    if (onPauseMission != null) {
+      onPauseMission();
     }
+    emergencyStop();
   }
 
   void toggleRth() {
+    if (!areDriveControlsEnabled) return;
     if (_telemetry.mode == 'RTH') {
+      DatabaseService.instance.logOperatorAction('CANCEL_RTH', 'Return-to-home cancelled');
       setMode('MANUAL');
     } else {
       returnToHome();
@@ -801,7 +1137,10 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void sendConveyor(int state) {
+    if (!areDriveControlsEnabled) return;
     _telemetry = _telemetry.copyWith(conveyor: state);
+    if (_isArmed) _lastArmedActivityAt = _clock();
+    DatabaseService.instance.logOperatorAction('CONVEYOR', 'Conveyor state set to $state');
     if (_isDemoMode) {
       demo.setConveyor(state);
       notifyListeners();
@@ -812,11 +1151,13 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void setMode(String mode) {
+    if (!areDriveControlsEnabled && mode != 'STOP') return;
     _telemetry = _telemetry.copyWith(mode: mode);
     if (mode == 'STOP') {
       _telemetry = _telemetry.copyWith(speed: 0.0, conveyor: 0);
       _leftMotorPwm = 0;
       _rightMotorPwm = 0;
+      _joystickStreamActive = false;
     }
     if (_isDemoMode) {
       demo.setMode(mode);
@@ -835,17 +1176,25 @@ class BoatProvider extends ChangeNotifier {
     );
     _leftMotorPwm = 0;
     _rightMotorPwm = 0;
+    _joystickStreamActive = false;
+    _deadmanWarning = null;
+    _isArmed = false;
+    DatabaseService.instance.logOperatorAction('E_STOP', 'E-STOP (all motors) triggered');
     if (_isDemoMode) {
       demo.setMode('STOP');
       demo.setConveyor(0);
     } else {
       _dispatchBoatCommand({'cmd': 'mode', 'value': 'STOP'});
       _dispatchBoatCommand({'cmd': 'conveyor', 'state': 0});
+      _dispatchBoatCommand({'cmd': 'manual', 'left': 0, 'right': 0});
+      _dispatchBoatCommand({'cmd': 'arm', 'armed': false});
     }
     notifyListeners();
   }
 
   void returnToHome() {
+    if (!areDriveControlsEnabled) return;
+    DatabaseService.instance.logOperatorAction('RTH', 'Return-to-home activated');
     setMode('RTH');
   }
 
@@ -853,6 +1202,10 @@ class BoatProvider extends ChangeNotifier {
     _homeCoord = coord;
     DatabaseService.instance.saveSetting('home_lat', coord.latitude.toStringAsFixed(6));
     DatabaseService.instance.saveSetting('home_lng', coord.longitude.toStringAsFixed(6));
+    DatabaseService.instance.logOperatorAction(
+      'SET_HOME',
+      'Home set to ${coord.latitude.toStringAsFixed(5)}, ${coord.longitude.toStringAsFixed(5)}',
+    );
     if (!_isDemoMode) {
       _dispatchBoatCommand({'cmd': 'set_home', 'lat': coord.latitude, 'lng': coord.longitude});
     }
@@ -860,6 +1213,7 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void setHomeAtDevice() {
+    if (!areDriveControlsEnabled) return;
     final dev = DeviceLocationService.instance.currentCoord;
     if (dev != null) {
       setHome(dev);
@@ -893,6 +1247,7 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void gotoWaypoint(LatLng coord) {
+    if (!areDriveControlsEnabled) return;
     if (_isDemoMode) {
       demo.setMode('GOTO');
       demo.moveToward(coord.latitude, coord.longitude);
@@ -902,6 +1257,7 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void setTrimBalance(double balance) {
+    if (!areDriveControlsEnabled) return;
     _trimBalance = balance.clamp(-0.20, 0.20);
     DatabaseService.instance.saveSetting('trim_balance', _trimBalance.toStringAsFixed(3));
     final left = trimLeftMultiplier;
@@ -918,10 +1274,12 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void resetTrim() {
+    if (!areDriveControlsEnabled) return;
     setTrimBalance(0.0);
   }
 
   void setHeadlights(String mode) {
+    if (!areDriveControlsEnabled) return;
     _headlightMode = mode;
     DatabaseService.instance.saveSetting('headlight_mode', mode);
     _telemetry = _telemetry.copyWith(headlights: mode == 'ON');
@@ -934,6 +1292,7 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void cycleHeadlightMode() {
+    if (!areDriveControlsEnabled) return;
     if (_headlightMode == 'AUTO') {
       setHeadlights('ON');
     } else if (_headlightMode == 'ON') {
@@ -944,12 +1303,43 @@ class BoatProvider extends ChangeNotifier {
   }
 
   void toggleEcoMode() {
+    if (!areDriveControlsEnabled) return;
     _ecoMode = !_ecoMode;
     DatabaseService.instance.saveSetting('eco_mode', _ecoMode.toString());
     if (_isDemoMode) {
       demo.setEco(_ecoMode);
     } else {
       _dispatchBoatCommand({'cmd': 'eco', 'enabled': _ecoMode});
+    }
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void setClockForTest(DateTime Function() clock) {
+    _clock = clock;
+  }
+
+  @visibleForTesting
+  void setConnectionStateForTest({
+    required ConnectionStatus status,
+    TelemetryData? telemetry,
+    DateTime? lastTelemetryAt,
+  }) {
+    _connectionStatus = status;
+    if (telemetry != null) {
+      _telemetry = telemetry;
+    }
+    if (lastTelemetryAt != null) {
+      _hasReceivedLiveTelemetry = true;
+      _lastTelemetryAt = lastTelemetryAt;
+    } else if (status == ConnectionStatus.disconnected) {
+      _hasReceivedLiveTelemetry = false;
+      _lastTelemetryAt = null;
+    }
+    if (!hasLiveFeed && _isArmed) {
+      _isArmed = false;
+      _leftMotorPwm = 0;
+      _rightMotorPwm = 0;
     }
     notifyListeners();
   }
@@ -979,6 +1369,8 @@ class BoatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _safetyWatchdogTimer?.cancel();
+    _loiterTimer?.cancel();
     if (_usbPortListener != null) {
       UsbFlashService.instance.activePortNotifier.removeListener(_usbPortListener!);
       BoardDetectorService.instance.detectedBoardNotifier.removeListener(_usbPortListener!);

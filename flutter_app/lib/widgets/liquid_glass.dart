@@ -38,10 +38,10 @@ class LiquidGlassTheme {
   static const Color accentCoralDanger = Color(0xFFFF453A); // System Red (Emergency STOP / Breach)
   static const Color accentDemoPurple = Color(0xFFBF5AF2); // Demo preview purple
 
-  // Text Colors
+  // Text Colors (Sunlit High-Contrast tuned — Part G5)
   static const Color textPrimary = Color(0xFFF8FAFC);
-  static const Color textSecondary = Color(0xFFCBD5E1);
-  static const Color textMuted = Color(0xFF94A3B8);
+  static const Color textSecondary = Color(0xFFE2E8F0);
+  static const Color textMuted = Color(0xFFB6C3D4);
   static const Color textLightMode = Color(0xFF0F172A);
 
   // Crisp Text Shadows for Legibility Over Translucent Water/Tiles
@@ -715,8 +715,9 @@ class LiquidGlassSlider extends StatefulWidget {
   final double min;
   final double max;
   final int? divisions;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
   final Color activeColor;
+  final bool isDisabled;
 
   const LiquidGlassSlider({
     super.key,
@@ -726,6 +727,7 @@ class LiquidGlassSlider extends StatefulWidget {
     this.divisions,
     required this.onChanged,
     this.activeColor = LiquidGlassTheme.accentRiverOlive,
+    this.isDisabled = false,
   });
 
   @override
@@ -736,6 +738,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
   bool _isDragging = false;
 
   void _updateFromLocalX(double localX, double width) {
+    if (widget.isDisabled || widget.onChanged == null) return;
     if (width <= 0) return;
     double t = (localX / width).clamp(0.0, 1.0);
     if (widget.divisions != null && widget.divisions! > 0) {
@@ -743,7 +746,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
     }
     final newVal = widget.min + t * (widget.max - widget.min);
     if ((newVal - widget.value).abs() > 1e-6) {
-      widget.onChanged(newVal.clamp(widget.min, widget.max));
+      widget.onChanged!(newVal.clamp(widget.min, widget.max));
     }
   }
 
@@ -751,6 +754,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
   Widget build(BuildContext context) {
     final span = (widget.max - widget.min).abs() < 1e-6 ? 1.0 : (widget.max - widget.min);
     final fraction = ((widget.value - widget.min) / span).clamp(0.0, 1.0);
+    final disabled = widget.isDisabled || widget.onChanged == null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -759,30 +763,38 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
         final usableWidth = (trackWidth - thumbSize).clamp(1.0, trackWidth);
         final thumbLeft = fraction * usableWidth;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) {
-            HapticFeedback.selectionClick();
-            _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
-          },
-          onHorizontalDragStart: (d) {
-            HapticFeedback.lightImpact();
-            setState(() => _isDragging = true);
-            _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
-          },
-          onHorizontalDragUpdate: (d) {
-            _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
-          },
-          onHorizontalDragEnd: (_) => setState(() => _isDragging = false),
-          onHorizontalDragCancel: () => setState(() => _isDragging = false),
-          child: SizedBox(
-            height: 32,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                // Recessed Crystal Track
-                Container(
-                  height: 7,
+        return Opacity(
+          opacity: disabled ? 0.42 : 1.0,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: disabled
+                ? null
+                : (d) {
+                    HapticFeedback.selectionClick();
+                    _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
+                  },
+            onHorizontalDragStart: disabled
+                ? null
+                : (d) {
+                    HapticFeedback.lightImpact();
+                    setState(() => _isDragging = true);
+                    _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
+                  },
+            onHorizontalDragUpdate: disabled
+                ? null
+                : (d) {
+                    _updateFromLocalX(d.localPosition.dx - thumbSize / 2, usableWidth);
+                  },
+            onHorizontalDragEnd: (_) => setState(() => _isDragging = false),
+            onHorizontalDragCancel: () => setState(() => _isDragging = false),
+            child: SizedBox(
+              height: 32,
+              child: Stack(
+                alignment: Alignment.centerLeft,
+                children: [
+                  // Recessed Crystal Track
+                  Container(
+                    height: 7,
                   width: trackWidth,
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.08),
@@ -850,8 +862,9 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
               ],
             ),
           ),
-        );
-      },
+        ),
+      );
+    },
     );
   }
 }
@@ -931,9 +944,10 @@ class LiquidGlassSwitchRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
   final Color activeColor;
   final IconData? leadingIcon;
+  final bool isDisabled;
 
   const LiquidGlassSwitchRow({
     super.key,
@@ -943,53 +957,58 @@ class LiquidGlassSwitchRow extends StatelessWidget {
     required this.onChanged,
     this.activeColor = LiquidGlassTheme.accentRiverOlive,
     this.leadingIcon,
+    this.isDisabled = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          if (leadingIcon != null) ...[
-            Icon(
-              leadingIcon,
-              size: 16,
-              color: value ? activeColor : LiquidGlassTheme.textMuted,
-            ),
-            const SizedBox(width: 9),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.2,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (subtitle != null)
+    final disabled = isDisabled || onChanged == null;
+    return Opacity(
+      opacity: disabled ? 0.45 : 1.0,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            if (leadingIcon != null) ...[
+              Icon(
+                leadingIcon,
+                size: 16,
+                color: value ? activeColor : LiquidGlassTheme.textMuted,
+              ),
+              const SizedBox(width: 9),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    subtitle!,
-                    style: LiquidGlassTheme.body.copyWith(fontSize: 10.8),
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
-                    maxLines: 2,
                   ),
-              ],
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      style: LiquidGlassTheme.body.copyWith(fontSize: 10.8),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          LiquidGlassSwitch(
-            value: value,
-            onChanged: onChanged,
-            activeColor: activeColor,
-          ),
-        ],
+            const SizedBox(width: 10),
+            LiquidGlassSwitch(
+              value: value,
+              onChanged: disabled ? (_) {} : onChanged!,
+              activeColor: activeColor,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1006,6 +1025,8 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final double height;
   final Color activeColor;
+  final bool showCheckOnSelected;
+  final bool isDisabled;
 
   const LiquidGlassSegmentedControl({
     super.key,
@@ -1015,6 +1036,8 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
     required this.onSelect,
     this.height = 44.0,
     this.activeColor = LiquidGlassTheme.accentRiverOlive,
+    this.showCheckOnSelected = false,
+    this.isDisabled = false,
   });
 
   @override
@@ -1023,101 +1046,114 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
     if (count == 0) return const SizedBox.shrink();
     final safeIdx = selectedIndex.clamp(0, count - 1);
 
-    return Container(
-      height: height,
-      padding: const EdgeInsets.all(3.5),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withOpacity(0.18), width: 1.0),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final segWidth = constraints.maxWidth / count;
-          return Stack(
-            children: [
-              // Sliding Spring Glass Thumb
-              AnimatedPositioned(
-                duration: LiquidGlassTheme.regularMotion,
-                curve: LiquidGlassTheme.springCurve,
-                left: safeIdx * segWidth,
-                top: 0,
-                bottom: 0,
-                width: segWidth,
-                child: Container(
-                  margin: const EdgeInsets.all(1.0),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        activeColor.withOpacity(0.28),
-                        Colors.white.withOpacity(0.16),
+    return Opacity(
+      opacity: isDisabled ? 0.45 : 1.0,
+      child: Container(
+        height: height,
+        padding: const EdgeInsets.all(3.5),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withOpacity(0.18), width: 1.0),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final segWidth = constraints.maxWidth / count;
+            return Stack(
+              children: [
+                // Sliding Spring Glass Thumb
+                AnimatedPositioned(
+                  duration: LiquidGlassTheme.regularMotion,
+                  curve: LiquidGlassTheme.springCurve,
+                  left: safeIdx * segWidth,
+                  top: 0,
+                  bottom: 0,
+                  width: segWidth,
+                  child: Container(
+                    margin: const EdgeInsets.all(1.0),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          activeColor.withOpacity(0.36),
+                          Colors.white.withOpacity(0.18),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: activeColor, width: 1.9),
+                      boxShadow: [
+                        BoxShadow(color: activeColor.withOpacity(0.28), blurRadius: 8),
                       ],
                     ),
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: activeColor.withOpacity(0.85), width: 1.1),
-                    boxShadow: [
-                      BoxShadow(color: activeColor.withOpacity(0.22), blurRadius: 8),
-                    ],
                   ),
                 ),
-              ),
-              // Interactive Segment Labels
-              Row(
-                children: List.generate(count, (index) {
-                  final isSelected = safeIdx == index;
-                  final hasIcon = icons != null && index < icons!.length;
-                  return Expanded(
-                    child: GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onSelect(index);
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                        child: Center(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (hasIcon) ...[
-                                  Icon(
-                                    icons![index],
-                                    size: 14,
-                                    color: isSelected ? activeColor : LiquidGlassTheme.textSecondary,
+                // Interactive Segment Labels
+                Row(
+                  children: List.generate(count, (index) {
+                    final isSelected = safeIdx == index;
+                    final hasIcon = icons != null && index < icons!.length;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: isDisabled
+                            ? null
+                            : () {
+                                HapticFeedback.lightImpact();
+                                onSelect(index);
+                              },
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (hasIcon) ...[
+                                    Icon(
+                                      icons![index],
+                                      size: 14,
+                                      color: isSelected ? activeColor : LiquidGlassTheme.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    items[index],
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 11.0,
+                                      height: 1.1,
+                                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                      letterSpacing: 0.35,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                      color: isSelected ? Colors.white : LiquidGlassTheme.textSecondary,
+                                      shadows: LiquidGlassTheme.glassTextShadow,
+                                    ),
                                   ),
-                                  const SizedBox(width: 4),
+                                  if (showCheckOnSelected && isSelected) ...[
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 13,
+                                      color: activeColor,
+                                    ),
+                                  ],
                                 ],
-                                Text(
-                                  items[index],
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 11.0,
-                                    height: 1.1,
-                                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                                    letterSpacing: 0.35,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
-                                    color: isSelected ? Colors.white : LiquidGlassTheme.textSecondary,
-                                    shadows: LiquidGlassTheme.glassTextShadow,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }),
-              ),
-            ],
-          );
-        },
+                    );
+                  }),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -1845,8 +1881,143 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
 }
 
 // ====================================================================
-// 13. DYNAMIC STATE-SYNCED ACTION PILLS (STOP <-> START & RTH)
+// 13. HOLD-TO-CONFIRM & DYNAMIC SAFETY ACTION PILLS (PART A5 / A6)
 // ====================================================================
+
+/// Water-Droplet Glass Hold-to-Confirm Button (~1.5s default hold) (Part A5).
+class LiquidGlassHoldButton extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onConfirmed;
+  final Duration holdDuration;
+  final double? width;
+  final double height;
+  final BorderRadius borderRadius;
+  final Color accentColor;
+  final bool isDisabled;
+  final String? tooltip;
+  final EdgeInsetsGeometry padding;
+
+  const LiquidGlassHoldButton({
+    super.key,
+    required this.child,
+    required this.onConfirmed,
+    this.holdDuration = const Duration(milliseconds: 1500),
+    this.width,
+    this.height = 44.0,
+    this.borderRadius = const BorderRadius.all(Radius.circular(12)),
+    this.accentColor = LiquidGlassTheme.accentAmberWarn,
+    this.isDisabled = false,
+    this.tooltip,
+    this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+  });
+
+  @override
+  State<LiquidGlassHoldButton> createState() => _LiquidGlassHoldButtonState();
+}
+
+class _LiquidGlassHoldButtonState extends State<LiquidGlassHoldButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _fired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.holdDuration,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && !_fired) {
+          _fired = true;
+          HapticFeedback.heavyImpact();
+          widget.onConfirmed?.call();
+          if (mounted) {
+            _controller.reset();
+          }
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _startHold() {
+    if (widget.isDisabled || widget.onConfirmed == null) return;
+    _fired = false;
+    HapticFeedback.selectionClick();
+    _controller.forward(from: 0.0);
+  }
+
+  void _cancelHold() {
+    if (_controller.isAnimating || _controller.value > 0.0) {
+      _controller.stop();
+      _controller.reset();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = !widget.isDisabled && widget.onConfirmed != null;
+
+    Widget card = AnimatedOpacity(
+      opacity: active ? 1.0 : 0.45,
+      duration: LiquidGlassTheme.fastMotion,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.height),
+        child: LiquidGlassLens(
+          variant: LiquidGlassVariant.crystalOrb,
+          width: widget.width,
+          borderRadius: widget.borderRadius,
+          padding: EdgeInsets.zero,
+          accentColor: active ? widget.accentColor : Colors.white24,
+          borderWidth: 1.6,
+          tintColor: widget.accentColor.withOpacity(0.16),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (_, __) {
+                    return FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: _controller.value.clamp(0.0, 1.0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: widget.accentColor.withOpacity(0.42),
+                          borderRadius: widget.borderRadius,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: widget.padding,
+                child: widget.child,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (widget.tooltip != null) {
+      card = Tooltip(message: widget.tooltip!, child: card);
+    }
+
+    return GestureDetector(
+      onTapDown: active ? (_) => _startHold() : null,
+      onTapUp: (_) => _cancelHold(),
+      onTapCancel: _cancelHold,
+      behavior: HitTestBehavior.opaque,
+      child: card,
+    );
+  }
+}
 
 class DynamicStopStartPill extends StatelessWidget {
   final bool isStopped;
@@ -1864,36 +2035,35 @@ class DynamicStopStartPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color color =
-        isStopped ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCoralDanger;
-    final IconData icon = isStopped ? Icons.play_arrow_rounded : Icons.stop_rounded;
-    final String label = isStopped ? (isPaused ? 'RESUME' : 'START') : 'STOP';
+    const Color color = LiquidGlassTheme.accentCoralDanger;
+    const String label = 'E-STOP (all motors)';
 
     return LiquidGlassButton(
       height: compact ? 34 : 38,
+      tooltip: 'Emergency stop all propulsion and conveyor motors immediately',
       onTap: () {
         HapticFeedback.heavyImpact();
         onTap();
       },
       borderRadius: BorderRadius.circular(compact ? 11 : 999),
-      backgroundColor: color.withOpacity(0.24),
+      backgroundColor: color.withOpacity(isStopped ? 0.34 : 0.24),
       borderColor: color,
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 14,
+        horizontal: compact ? 9 : 14,
         vertical: compact ? 4 : 5,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: compact ? 15 : 17, color: color),
+          Icon(Icons.emergency_share_rounded, size: compact ? 14 : 17, color: color),
           SizedBox(width: compact ? 3 : 5),
           Text(
             label,
             style: TextStyle(
-              fontSize: compact ? 10.5 : 12.0,
+              fontSize: compact ? 9.8 : 11.5,
               fontWeight: FontWeight.w900,
               color: color,
-              letterSpacing: 0.5,
+              letterSpacing: 0.4,
               fontFeatures: const [FontFeature.tabularFigures()],
               shadows: LiquidGlassTheme.glassTextShadow,
             ),
@@ -1908,12 +2078,16 @@ class DynamicRthPill extends StatelessWidget {
   final bool isRthActive;
   final VoidCallback onTap;
   final bool compact;
+  final bool isDisabled;
+  final String? disabledReason;
 
   const DynamicRthPill({
     super.key,
     required this.isRthActive,
     required this.onTap,
     this.compact = false,
+    this.isDisabled = false,
+    this.disabledReason,
   });
 
   @override
@@ -1921,39 +2095,65 @@ class DynamicRthPill extends StatelessWidget {
     final Color color =
         isRthActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentCyanNav;
     final IconData icon = isRthActive ? Icons.close_rounded : Icons.home_outlined;
-    final String label = isRthActive ? (compact ? 'CANCEL' : 'CANCEL RTH') : 'RTH';
+    final String label = isRthActive
+        ? (compact ? 'CANCEL' : 'CANCEL RTH')
+        : (compact ? 'HOLD RTH' : 'HOLD RTH (1.5s)');
 
-    return LiquidGlassButton(
+    final inner = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: compact ? 14 : 16, color: color),
+        SizedBox(width: compact ? 3 : 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: compact ? 10 : 11.5,
+            fontWeight: FontWeight.bold,
+            color: color,
+            letterSpacing: 0.4,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            shadows: LiquidGlassTheme.glassTextShadow,
+          ),
+        ),
+      ],
+    );
+
+    if (isRthActive) {
+      return LiquidGlassButton(
+        height: compact ? 34 : 38,
+        isDisabled: isDisabled,
+        tooltip: isDisabled ? (disabledReason ?? 'Not connected') : 'Cancel active Return-to-Home',
+        onTap: isDisabled
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                onTap();
+              },
+        borderRadius: BorderRadius.circular(compact ? 11 : 999),
+        backgroundColor: color.withOpacity(0.28),
+        borderColor: color,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 14,
+          vertical: compact ? 4 : 5,
+        ),
+        child: inner,
+      );
+    }
+
+    return LiquidGlassHoldButton(
       height: compact ? 34 : 38,
-      onTap: () {
-        HapticFeedback.mediumImpact();
-        onTap();
-      },
+      isDisabled: isDisabled,
+      accentColor: color,
       borderRadius: BorderRadius.circular(compact ? 11 : 999),
-      backgroundColor: color.withOpacity(isRthActive ? 0.28 : 0.20),
-      borderColor: color,
+      tooltip: isDisabled
+          ? (disabledReason ?? 'Not connected')
+          : 'Hold 1.5s to return RivSweep to Home dock',
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 10 : 14,
         vertical: compact ? 4 : 5,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: compact ? 14 : 16, color: color),
-          SizedBox(width: compact ? 3 : 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: compact ? 10 : 12,
-              fontWeight: FontWeight.bold,
-              color: color,
-              letterSpacing: 0.5,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              shadows: LiquidGlassTheme.glassTextShadow,
-            ),
-          ),
-        ],
-      ),
+      onConfirmed: isDisabled ? null : onTap,
+      child: inner,
     );
   }
 }

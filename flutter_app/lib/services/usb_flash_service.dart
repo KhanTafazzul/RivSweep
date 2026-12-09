@@ -456,6 +456,55 @@ class UsbFlashService {
           binPath: factoryFile.path,
           onLine: (prog, line) => log(prog, line),
         );
+      } else if (!runRes.$1 && manualOverride == null) {
+        final actualSlug = parseActualChipSlugFromError(logs);
+        if (actualSlug != null && actualSlug != variantSlug) {
+          final actualLabel = BoardDetectorService.normalizeChipVariant(actualSlug).$2;
+          log(0.22, 'Silicon reported $actualLabel — auto-switching from $variantLabel ($variantSlug) to $actualSlug...');
+          final retryErr = await validateVariantBinaryAvailability(
+            release: release,
+            variantSlug: actualSlug,
+            variantLabel: actualLabel,
+            hardwareTarget: hardwareTarget,
+            preferOfflineCacheOnly: preferOfflineCacheOnly,
+          );
+          if (retryErr != null) {
+            log(0.0, 'ERROR: $retryErr');
+            return UsbFlashResult(success: false, errorBanner: retryErr, logs: logs);
+          }
+          File? altFactory = _findLocalBuiltFactoryFallback(actualSlug, hardwareTarget);
+          final altAsset = release.factoryAssetForVariant(actualSlug, hardwareTarget: hardwareTarget);
+          if (altFactory == null && altAsset != null) {
+            altFactory = await GithubReleaseService.instance.downloadAsset(
+              tagName: release.tagName,
+              asset: altAsset,
+              forceRefresh: forceRedownload,
+              onProgress: (p) => onProgress(0.08 + (p * 0.12), 'Downloading $actualLabel binary (${(p * 100).round()}%)...'),
+            );
+          }
+          if (altFactory != null && altFactory.existsSync() && altFactory.lengthSync() > 100000) {
+            await Future.delayed(const Duration(milliseconds: 250));
+            runRes = await _runEsptoolProcess(
+              esptoolPath: esptoolPath,
+              chipSlug: actualSlug,
+              port: port,
+              baud: 921600,
+              binPath: altFactory.path,
+              onLine: (prog, line) => log(prog, line),
+            );
+            if (!runRes.$1 && _isSerialSyncOrTimeoutError(runRes.$2, logs)) {
+              await Future.delayed(const Duration(milliseconds: 250));
+              runRes = await _runEsptoolProcess(
+                esptoolPath: esptoolPath,
+                chipSlug: actualSlug,
+                port: port,
+                baud: 115200,
+                binPath: altFactory.path,
+                onLine: (prog, line) => log(prog, line),
+              );
+            }
+          }
+        }
       }
 
       if (runRes.$1) {
@@ -581,6 +630,27 @@ class UsbFlashService {
     } finally {
       _activeEsptoolProcess = null;
     }
+  }
+
+  void cancelActiveFlash() {
+    final proc = _activeEsptoolProcess;
+    if (proc != null) {
+      try {
+        proc.kill();
+      } catch (_) {}
+      _activeEsptoolProcess = null;
+    }
+  }
+
+  /// Parses actual silicon chip slug when esptool reports
+  /// e.g. `This chip is ESP32-S3, not ESP32. Wrong chip argument?`.
+  static String? parseActualChipSlugFromError(List<String> logs) {
+    final joined = logs.join('\n');
+    final match = RegExp(r'This chip is\s+(ESP32[^\s,\.]*)', caseSensitive: false).firstMatch(joined);
+    if (match == null) return null;
+    final rawChip = match.group(1);
+    if (rawChip == null || rawChip.trim().isEmpty) return null;
+    return BoardDetectorService.normalizeChipVariant(rawChip).$1;
   }
 
   /// Only retry at 115200 baud for genuine serial sync / timeout / packet errors.

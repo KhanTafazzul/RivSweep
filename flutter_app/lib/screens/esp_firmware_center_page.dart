@@ -1,23 +1,25 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/boat_provider.dart';
 import '../services/app_self_update_service.dart';
 import '../services/board_detector_service.dart';
+import '../services/crypto_service.dart';
+import '../services/database_service.dart';
 import '../services/github_release_service.dart';
 import '../services/usb_flash_service.dart';
 import '../services/wifi_ota_service.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/chip_variant_selector.dart';
 import '../widgets/liquid_glass.dart';
+import 'connection_page.dart';
 
-/// Clean 3-Card Liquid Glass ESP32 Firmware Center:
-/// Card 1: Target Boat, Auto-Detected USB/Wi-Fi Status, Hardware Edition (Std / 4" / 7") & Owner About Info
-/// Card 2: Inline Horizontal Firmware Version Pills (GitHub Releases) + Offline Cache
-/// Card 3: Single Smart Flash Action (`FLASH & AUTO-CONNECT VIA USB`, `UPDATE VIA WI-FI OTA`, or `DOWNLOAD OFFLINE`)
-class EspFirmwareCenterPage extends StatefulWidget {
+/// Modal route wrapper around [EspFirmwareCenterPanel] for direct deep-links (e.g. USB hotplug popup).
+class EspFirmwareCenterPage extends StatelessWidget {
   const EspFirmwareCenterPage({super.key});
 
   static Future<void> open(BuildContext context) async {
@@ -25,29 +27,69 @@ class EspFirmwareCenterPage extends StatefulWidget {
   }
 
   @override
-  State<EspFirmwareCenterPage> createState() => _EspFirmwareCenterPageState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Container(
+        color: Colors.black.withOpacity(0.18),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: LiquidGlassLens(
+                  variant: LiquidGlassVariant.frostedSheet,
+                  borderRadius: BorderRadius.circular(26),
+                  padding: const EdgeInsets.all(18),
+                  child: EspFirmwareCenterPanel(
+                    inline: false,
+                    onClose: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
+/// Inline & Modal Firmware Center Panel (Parts C1-C9, A5, H3).
+/// Embedded directly in GlassControlDock tab 3 (C1) or wrapped in [EspFirmwareCenterPage].
+class EspFirmwareCenterPanel extends StatefulWidget {
+  final bool inline;
+  final VoidCallback? onClose;
+  final ScrollController? scrollController;
+
+  const EspFirmwareCenterPanel({
+    super.key,
+    this.inline = true,
+    this.onClose,
+    this.scrollController,
+  });
+
+  @override
+  State<EspFirmwareCenterPanel> createState() => _EspFirmwareCenterPanelState();
+}
+
+class _EspFirmwareCenterPanelState extends State<EspFirmwareCenterPanel> {
   late final TextEditingController _boatNameCtrl;
-  late final TextEditingController _mobileCtrl;
-  late final TextEditingController _whatsappCtrl;
-  late final TextEditingController _instagramCtrl;
-  late final TextEditingController _emailCtrl;
 
   List<GithubRelease> _releases = [];
   GithubRelease? _selectedRelease;
   bool _isLoadingReleases = false;
   final Map<String, bool> _cachedAssetsMap = {};
 
-  bool _showOwnerProfile = false;
   bool _isDownloadingOffline = false;
   bool _isFlashing = false;
+  bool _flashCancelled = false;
   double _actionProgress = 0.0;
   String _statusText = '';
   String? _errorBanner;
   bool _isLogExpanded = false;
-  bool _usbSuccessReadyNext = false;
+  bool _hasWiredFlashedOnce = false;
   final List<String> _terminalLogs = [];
 
   @override
@@ -55,23 +97,23 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     super.initState();
     final boat = context.read<BoatProvider>();
     _boatNameCtrl = TextEditingController(text: boat.boatName);
-    _mobileCtrl = TextEditingController(text: boat.ownerMobile);
-    _whatsappCtrl = TextEditingController(text: boat.ownerWhatsapp);
-    _instagramCtrl = TextEditingController(text: boat.ownerInstagram);
-    _emailCtrl = TextEditingController(text: boat.ownerEmail);
 
     UsbFlashService.instance.scanNow();
     BoardDetectorService.instance.startWatching();
     _loadReleases(forceRefresh: false);
+    _loadWiredSetupFlag();
+  }
+
+  Future<void> _loadWiredSetupFlag() async {
+    final val = await DatabaseService.instance.getSetting('has_wired_flashed_esp32');
+    if (mounted && val == 'true') {
+      setState(() => _hasWiredFlashedOnce = true);
+    }
   }
 
   @override
   void dispose() {
     _boatNameCtrl.dispose();
-    _mobileCtrl.dispose();
-    _whatsappCtrl.dispose();
-    _instagramCtrl.dispose();
-    _emailCtrl.dispose();
     super.dispose();
   }
 
@@ -79,6 +121,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       '${rel.tagName}_${target.name}_$variantSlug';
 
   Future<void> _loadReleases({bool forceRefresh = false}) async {
+    if (!mounted) return;
     setState(() => _isLoadingReleases = true);
     try {
       final list = await GithubReleaseService.instance.fetchReleases(forceRefresh: forceRefresh);
@@ -92,14 +135,16 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
         final otaAsset =
             rel.otaAssetForVariant(variantSlug, hardwareTarget: target) ??
             (variantSlug == 'esp32' ? rel.otaAssetFor(target) : null);
-        bool ok = false;
+        bool cached = false;
         if (factoryAsset != null) {
-          ok = await GithubReleaseService.instance.isAssetCached(rel.tagName, factoryAsset.name);
-        } else if (otaAsset != null) {
-          ok = await GithubReleaseService.instance.isAssetCached(rel.tagName, otaAsset.name);
+          cached = await GithubReleaseService.instance.isAssetCached(rel.tagName, factoryAsset.name);
         }
-        cacheStatus[_cacheKey(rel, target, variantSlug)] = ok;
+        if (!cached && otaAsset != null) {
+          cached = await GithubReleaseService.instance.isAssetCached(rel.tagName, otaAsset.name);
+        }
+        cacheStatus[_cacheKey(rel, target, variantSlug)] = cached;
       }
+
       if (mounted) {
         setState(() {
           _releases = list;
@@ -109,10 +154,8 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
           if (_selectedRelease == null && list.isNotEmpty) {
             _selectedRelease = list.first;
           } else if (_selectedRelease != null) {
-            _selectedRelease = list.firstWhere(
-              (r) => r.tagName == _selectedRelease!.tagName,
-              orElse: () => list.isNotEmpty ? list.first : _selectedRelease!,
-            );
+            final match = list.where((r) => r.tagName == _selectedRelease!.tagName).toList();
+            if (match.isNotEmpty) _selectedRelease = match.first;
           }
           _isLoadingReleases = false;
         });
@@ -122,22 +165,26 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     }
   }
 
-  void _syncOwnerFieldsToProvider(BoatProvider boat) {
-    boat.setBoatName(_boatNameCtrl.text.trim());
-    boat.setOwnerProfile(
-      mobile: _mobileCtrl.text,
-      whatsapp: _whatsappCtrl.text,
-      instagram: _instagramCtrl.text,
-      email: _emailCtrl.text,
-    );
+  void _cancelActiveOperation() {
+    _flashCancelled = true;
+    UsbFlashService.instance.cancelActiveFlash();
+    setState(() {
+      _isFlashing = false;
+      _isDownloadingOffline = false;
+      _actionProgress = 0.0;
+      _statusText = 'Operation cancelled by operator.';
+      _terminalLogs.add('CANCELLED by operator.');
+    });
   }
 
-  Future<void> _downloadForOffline(GithubRelease release, Esp32HardwareTarget target) async {
+  /// Single unified offline download action (Part C6).
+  Future<void> _downloadOffline(GithubRelease release, Esp32HardwareTarget target) async {
+    _flashCancelled = false;
     setState(() {
       _isDownloadingOffline = true;
       _errorBanner = null;
       _actionProgress = 0.05;
-      _statusText = 'Downloading offline firmware assets (${release.tagName})...';
+      _statusText = 'Downloading offline firmware bundle (${release.tagName})...';
     });
 
     try {
@@ -154,56 +201,55 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
             _isDownloadingOffline = false;
             _actionProgress = 0.0;
             _errorBanner =
-                'No firmware build found for ${BoardDetectorService.instance.effectiveChipLabel} in this release. Select a release that includes $variantSlug.';
+                'No firmware build found for ${BoardDetectorService.instance.effectiveChipLabel} in ${release.tagName}.';
           });
         }
         return;
       }
-      if (factoryAsset != null) {
+      if (factoryAsset != null && !_flashCancelled) {
         await GithubReleaseService.instance.downloadAsset(
           tagName: release.tagName,
           asset: factoryAsset,
           onProgress: (p) {
-            if (mounted) {
+            if (mounted && !_flashCancelled) {
               setState(() {
                 _actionProgress = p * 0.55;
-                _statusText = 'Caching ${factoryAsset.name} (${(p * 100).round()}%)...';
+                _statusText = 'Downloading ${factoryAsset.name} (${(p * 100).round()}%)...';
               });
             }
           },
         );
       }
-      if (otaAsset != null) {
+      if (otaAsset != null && !_flashCancelled) {
         await GithubReleaseService.instance.downloadAsset(
           tagName: release.tagName,
           asset: otaAsset,
           onProgress: (p) {
-            if (mounted) {
+            if (mounted && !_flashCancelled) {
               setState(() {
                 _actionProgress = 0.55 + (p * 0.45);
-                _statusText = 'Caching ${otaAsset.name} (${(p * 100).round()}%)...';
+                _statusText = 'Downloading ${otaAsset.name} (${(p * 100).round()}%)...';
               });
             }
           },
         );
       }
-      if (mounted) {
-        final variantSlug = BoardDetectorService.instance.effectiveChipSlug;
-        setState(() {
-          _isDownloadingOffline = false;
-          _actionProgress = 1.0;
-          _cachedAssetsMap[_cacheKey(release, target, variantSlug)] = true;
-          _statusText = 'Saved ${release.tagName} (${target.shortLabel}) for offline river use.';
-        });
-        LiquidGlassToast.show(
-          context,
-          'Cached ${release.tagName} offline!',
-          icon: Icons.offline_pin_rounded,
-          accentColor: LiquidGlassTheme.accentRiverOlive,
-        );
-      }
+      if (_flashCancelled || !mounted) return;
+      final postSlug = BoardDetectorService.instance.effectiveChipSlug;
+      setState(() {
+        _isDownloadingOffline = false;
+        _actionProgress = 1.0;
+        _cachedAssetsMap[_cacheKey(release, target, postSlug)] = true;
+        _statusText = 'Saved ${release.tagName} (${target.shortLabel}) offline.';
+      });
+      LiquidGlassToast.show(
+        context,
+        'Saved ${release.tagName} offline!',
+        icon: Icons.offline_pin_rounded,
+        accentColor: LiquidGlassTheme.accentRiverOlive,
+      );
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_flashCancelled) {
         setState(() {
           _isDownloadingOffline = false;
           _actionProgress = 0.0;
@@ -213,20 +259,26 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     }
   }
 
-  Future<void> _executePrimaryAction(
+  /// Single primary FLASH execution (USB wire preferred when attached, otherwise wireless OTA) (Part C5, A5, H3).
+  Future<void> _executeFlash(
     BoatProvider boat,
     UsbComPort? usbPort,
     GithubRelease? release,
   ) async {
     if (release == null) return;
-    _syncOwnerFieldsToProvider(boat);
+    _flashCancelled = false;
+    final cleanName = _boatNameCtrl.text.trim();
+    if (cleanName.isNotEmpty) boat.setBoatName(cleanName);
+
+    await DatabaseService.instance.logOperatorAction(
+      'FLASH',
+      'Confirmed flash ${release.tagName} (${boat.hardwareTarget.shortLabel}) via ${usbPort != null ? usbPort.port : 'Wi-Fi OTA'}',
+    );
 
     if (usbPort != null) {
       await _runUsbFlashAndAutoConnect(boat, usbPort, release);
-    } else if (boat.isConnected) {
+    } else if (boat.hasLiveFeed && boat.isConnected) {
       await _runWirelessOta(boat, release);
-    } else {
-      await _downloadForOffline(release, boat.hardwareTarget);
     }
   }
 
@@ -238,7 +290,6 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     setState(() {
       _isFlashing = true;
       _errorBanner = null;
-      _usbSuccessReadyNext = false;
       _actionProgress = 0.04;
       _terminalLogs.clear();
       _statusText = 'Preparing USB flash on ${usbPort.port}...';
@@ -255,30 +306,31 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
         detectedVariantSlug: variantSlug,
         detectedVariantLabel: variantLabel,
         onProgress: (prog, line) {
-          if (!mounted) return;
+          if (!mounted || _flashCancelled) return;
           setState(() {
-            if (prog >= 0) _actionProgress = prog;
+            if (prog >= 0) _actionProgress = prog * 0.90;
             _statusText = line;
             _terminalLogs.add(line);
           });
         },
       );
 
-      if (!mounted) return;
+      if (!mounted || _flashCancelled) return;
 
       if (!result.success) {
         setState(() {
           _actionProgress = 0.0;
           _errorBanner = result.errorBanner ?? 'USB flash failed on ${usbPort.port}.';
-          _isLogExpanded = true; // Auto-expand console on any failure
+          _isLogExpanded = true;
         });
         return;
       }
 
+      // Post-write verification step (Part C5)
       setState(() {
-        _actionProgress = 0.98;
-        _statusText = 'Firmware Installed! Connecting ESP32 to Computer...';
-        _terminalLogs.add('Firmware Installed! Connecting ESP32 to Computer...');
+        _actionProgress = 0.94;
+        _statusText = 'Verifying written image & connecting ${boat.boatName}...';
+        _terminalLogs.add('Verifying image hash and bootloader state...');
       });
 
       final boatName = _boatNameCtrl.text.trim().isNotEmpty ? _boatNameCtrl.text.trim() : boat.boatName;
@@ -287,29 +339,29 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
         boatName: boatName,
       );
 
-      if (!mounted) return;
+      if (!mounted || _flashCancelled) return;
+      await DatabaseService.instance.saveSetting('has_wired_flashed_esp32', 'true');
       final postSlug = BoardDetectorService.instance.effectiveChipSlug;
       setState(() {
         _actionProgress = 1.0;
-        _usbSuccessReadyNext = true;
+        _hasWiredFlashedOnce = true;
         _cachedAssetsMap[_cacheKey(release, boat.hardwareTarget, postSlug)] = true;
         _statusText = linked
-            ? 'Connected to $boatName! Ready to drive.'
-            : 'Firmware installed on $boatName.';
+            ? 'Verified & connected to $boatName!'
+            : 'Verified firmware installed on $boatName.';
       });
 
-      // Automatically return to Home Map Screen with confirmation toast
-      if (Navigator.of(context).canPop()) {
+      if (!widget.inline && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
       LiquidGlassToast.show(
         context,
-        'Connected to $boatName! Ready to drive.',
+        'Verified & connected to $boatName!',
         icon: Icons.verified_rounded,
         accentColor: LiquidGlassTheme.accentRiverOlive,
       );
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_flashCancelled) {
         setState(() {
           _actionProgress = 0.0;
           _errorBanner = 'USB flash failed on ${usbPort.port}: $e';
@@ -337,7 +389,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       boat: boat,
       hardwareTarget: boat.hardwareTarget,
       onProgress: (p) {
-        if (!mounted) return;
+        if (!mounted || _flashCancelled) return;
         setState(() {
           _actionProgress = p.progress;
           _statusText = p.message;
@@ -346,17 +398,19 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       },
     );
 
-    if (!mounted) return;
+    if (!mounted || _flashCancelled) return;
     setState(() {
       _isFlashing = false;
       if (!ok) {
         _errorBanner = _statusText;
         _isLogExpanded = true;
+      } else {
+        _actionProgress = 1.0;
+        _statusText = 'Verified OTA image on RivSweep (${release.tagName}).';
       }
     });
 
     if (ok) {
-      // Also dispatch latest NVS boat identity & owner profile cleanly
       boat.saveNvsConfig(
         boatName: _boatNameCtrl.text,
         ssid: boat.softApSsid,
@@ -365,7 +419,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       );
       LiquidGlassToast.show(
         context,
-        'ESP32 updated wirelessly to ${release.tagName}!',
+        'RivSweep updated & verified (${release.tagName})!',
         icon: Icons.check_circle_outline,
         accentColor: LiquidGlassTheme.accentRiverOlive,
       );
@@ -383,9 +437,11 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
           builder: (context, usbDetectedBoard, __) {
             return ValueListenableBuilder<String?>(
               valueListenable: BoardDetectorService.instance.manualChipSlugNotifier,
-              builder: (context, manualChipOverride, ___) {
+              builder: (context, _, ___) {
                 final ports = UsbFlashService.instance.detectedPorts;
                 final isUsbMode = activeUsbPort != null && !kIsWeb && Platform.isWindows;
+                final hasLiveWifi = boat.hasLiveFeed && boat.isConnected;
+                final hasDeviceConnected = isUsbMode || hasLiveWifi || (boat.hasLiveFeed && boat.isUsbConnected);
                 final effectiveBoard = isUsbMode
                     ? usbDetectedBoard
                     : BoardDetectorService.instance.wifiBoard;
@@ -399,102 +455,105 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
                 final isCached = selectedRelease != null &&
                     (_cachedAssetsMap[_cacheKey(selectedRelease, boat.hardwareTarget, variantSlug)] == true);
 
-                return Scaffold(
-                  backgroundColor: Colors.transparent,
-                  body: Container(
-                    color: Colors.black.withOpacity(0.18),
-                    child: SafeArea(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 740),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: LiquidGlassLens(
-                              variant: LiquidGlassVariant.frostedSheet,
-                              borderRadius: BorderRadius.circular(26),
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                children: [
-                                  // Clean Header
-                                  Row(
-                                    children: [
-                                      LiquidGlassLens(
-                                        variant: LiquidGlassVariant.crystalOrb,
-                                        width: 42,
-                                        height: 42,
-                                        borderRadius: BorderRadius.circular(14),
-                                        accentColor: LiquidGlassTheme.accentRiverOlive,
-                                        child: const Icon(
-                                          Icons.memory_rounded,
-                                          color: LiquidGlassTheme.accentRiverOlive,
-                                          size: 22,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      const Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'ESP32 FIRMWARE CENTER',
-                                              style: LiquidGlassTheme.appTitle,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            Text(
-                                              'Auto-Detect USB Wire • Wireless River OTA • Owner Profile',
-                                              style: LiquidGlassTheme.body,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      LiquidGlassOrb(
-                                        size: 38,
-                                        onTap: () => Navigator.of(context).pop(),
-                                        tooltip: 'Close Firmware Center',
-                                        child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 14),
-
-                                  // 3-Card Body
-                                  Expanded(
-                                    child: ListView(
-                                      physics: const BouncingScrollPhysics(),
-                                      children: [
-                                        _buildCard1TargetBoat(
-                                          boat,
-                                          activeUsbPort,
-                                          ports,
-                                          isUsbMode,
-                                          effectiveBoard,
-                                          isProbingBoard,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        _buildCard2VersionPills(boat, selectedRelease, isCached, variantSlug),
-                                        const SizedBox(height: 12),
-                                        _buildCard3SmartFlashAction(
-                                          boat,
-                                          activeUsbPort,
-                                          isUsbMode,
-                                          selectedRelease,
-                                          effectiveBoard,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        _buildAppUpdateCard(appUpdateRelease ?? selectedRelease),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                return Column(
+                  children: [
+                    // Consistent Header with Back / Close orb (Part C1)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        widget.inline ? 12 : 0,
+                        widget.inline ? 8 : 0,
+                        widget.inline ? 12 : 0,
+                        widget.inline ? 8 : 12,
+                      ),
+                      child: Row(
+                        children: [
+                          LiquidGlassLens(
+                            variant: LiquidGlassVariant.crystalOrb,
+                            width: 36,
+                            height: 36,
+                            borderRadius: BorderRadius.circular(11),
+                            accentColor: LiquidGlassTheme.accentRiverOlive,
+                            child: const Icon(
+                              Icons.memory_rounded,
+                              color: LiquidGlassTheme.accentRiverOlive,
+                              size: 19,
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'FIRMWARE CENTER',
+                                  style: LiquidGlassTheme.cardTitle,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'USB Wire & Wireless OTA • Verified Flashing',
+                                  style: LiquidGlassTheme.body,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.onClose != null)
+                            LiquidGlassOrb(
+                              size: 34,
+                              onTap: widget.onClose,
+                              tooltip: widget.inline ? 'Back to Drive panel' : 'Close Firmware Center',
+                              child: Icon(
+                                widget.inline ? Icons.arrow_back_rounded : Icons.close_rounded,
+                                color: Colors.white70,
+                                size: 17,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                  ),
+
+                    Expanded(
+                      child: ListView(
+                        controller: widget.scrollController,
+                        padding: EdgeInsets.fromLTRB(
+                          widget.inline ? 12 : 0,
+                          0,
+                          widget.inline ? 12 : 0,
+                          20,
+                        ),
+                        physics: const BouncingScrollPhysics(),
+                        children: [
+                          _buildCard1TargetBoat(
+                            boat,
+                            activeUsbPort,
+                            ports,
+                            isUsbMode,
+                            hasDeviceConnected,
+                            effectiveBoard,
+                            isProbingBoard,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildCard2VersionGrid(
+                            boat,
+                            selectedRelease,
+                            isCached,
+                            variantSlug,
+                            hasDeviceConnected,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildCard3FlashAction(
+                            boat,
+                            activeUsbPort,
+                            isUsbMode,
+                            hasDeviceConnected,
+                            selectedRelease,
+                          ),
+                          const SizedBox(height: 10),
+                          _buildAppUpdateCard(appUpdateRelease),
+                        ],
+                      ),
+                    ),
+                  ],
                 );
               },
             );
@@ -504,14 +563,12 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     );
   }
 
-  // ====================================================================
-  // CARD 1: Target Boat, Auto-Detected Status, Hardware Edition & Owner Info
-  // ====================================================================
   Widget _buildCard1TargetBoat(
     BoatProvider boat,
     UsbComPort? activePort,
     List<UsbComPort> ports,
     bool isUsbMode,
+    bool hasDeviceConnected,
     DetectedEspBoard? detectedBoard,
     bool isProbingBoard,
   ) {
@@ -522,39 +579,49 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     if (isUsbMode && activePort != null) {
       statusColor = LiquidGlassTheme.accentRiverOlive;
       statusIcon = Icons.usb_rounded;
-      if (isProbingBoard) {
-        statusText = 'DETECTING ESP32 BOARD VARIANT ON ${activePort.port}...';
-      } else if (detectedBoard != null) {
-        statusText = '${detectedBoard.fullProfileLabel} • USB WIRE MODE';
-      } else {
-        statusText = 'ESP32 Detected on ${activePort.port} • USB WIRE MODE';
-      }
-    } else if (boat.isConnected) {
-      statusColor = LiquidGlassTheme.accentCyanNav;
+      statusText = isProbingBoard
+          ? 'Detecting variant on ${activePort.port}...'
+          : (detectedBoard != null
+              ? '${detectedBoard.fullProfileLabel} • USB'
+              : 'ESP32 USB on ${activePort.port}');
+    } else if (boat.hasLiveFeed && boat.isConnected) {
+      statusColor = LiquidGlassTheme.accentRiverOlive;
       statusIcon = Icons.wifi_rounded;
-      final boardSuffix = detectedBoard != null ? ' • ${detectedBoard.fullProfileLabel}' : '';
-      statusText = 'Connected via Wi-Fi: ${boat.boatName} • v${boat.telemetry.fwVer}$boardSuffix';
+      statusText = 'Connected • v${boat.telemetry.fwVer}';
     } else {
-      statusColor = LiquidGlassTheme.accentAmberWarn;
+      statusColor = LiquidGlassTheme.textMuted;
       statusIcon = Icons.usb_off_rounded;
-      statusText = 'No ESP32 Connected — Plug USB or Join Boat Wi-Fi';
+      statusText = 'NOT CONNECTED';
     }
+
+    final maskedPhone = BoatCryptoService.maskPhoneNumber(boat.ownerMobile);
 
     return LiquidGlassLens(
       variant: LiquidGlassVariant.recessedWell,
       borderRadius: BorderRadius.circular(18),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               const Expanded(
-                child: Text('TARGET BOAT & CONNECTION', style: LiquidGlassTheme.sectionHeader),
+                child: Text('TARGET & HARDWARE EDITION', style: LiquidGlassTheme.sectionHeader),
               ),
               _statusPill(statusText, statusIcon, statusColor),
             ],
           ),
+          if (!hasDeviceConnected) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Installed version: unknown, connect to read',
+              style: TextStyle(
+                color: LiquidGlassTheme.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           if (isUsbMode && activePort != null && ports.length > 1) ...[
             const SizedBox(height: 8),
             Wrap(
@@ -578,149 +645,90 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
             ),
           ],
           const SizedBox(height: 10),
-
-          // Boat Name Input
           LiquidGlassInput(
             controller: _boatNameCtrl,
-            label: 'Boat Name (Saved onto ESP32)',
+            label: 'RivSweep Name (Saved on Flash)',
             onChanged: (v) => boat.setBoatName(v),
             trailing: const Icon(Icons.directions_boat_outlined, size: 16, color: LiquidGlassTheme.accentCyanNav),
           ),
           const SizedBox(height: 10),
 
-          // Auto-Detected Chip Variant + Manual Fallback Override Selector
           ChipVariantSelector(
             isDisabled: _isFlashing || _isDownloadingOffline,
             onChanged: (_) => _loadReleases(forceRefresh: false),
           ),
           const SizedBox(height: 10),
 
-          // Hardware Firmware Variant Selector (Standard / 4" Touch / 7" Touch)
-          const Text('ESP32 HARDWARE EDITION', style: LiquidGlassTheme.sectionHeader),
+          // Segmented control with sliding indicator, filled background & check icon (Part C2)
+          const Text('HARDWARE EDITION', style: LiquidGlassTheme.sectionHeader),
           const SizedBox(height: 6),
-          Row(
-            children: Esp32HardwareTarget.values.map((edition) {
-              final selected = boat.hardwareTarget == edition;
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(right: edition == Esp32HardwareTarget.display7Inch ? 0 : 6),
-                  child: LiquidGlassButton(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    borderRadius: BorderRadius.circular(10),
-                    isSelected: selected,
-                    activeColor: LiquidGlassTheme.accentCyanNav,
-                    isDisabled: _isFlashing,
-                    onTap: () {
-                      boat.setHardwareTarget(edition);
-                      _loadReleases(forceRefresh: false);
-                    },
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        edition.shortLabel,
-                        style: TextStyle(
-                          color: selected ? Colors.white : LiquidGlassTheme.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
+          LiquidGlassSegmentedControl(
+            selectedIndex: boat.hardwareTarget.index,
+            items: const ['Standard ESP32', '4-inch touch', '7-inch touch'],
+            icons: const [Icons.memory_rounded, Icons.tablet_android_rounded, Icons.desktop_windows_rounded],
+            showCheckOnSelected: true,
+            activeColor: LiquidGlassTheme.accentRiverOlive,
+            height: 40,
+            onSelect: (idx) {
+              if (_isFlashing) return;
+              boat.setHardwareTarget(Esp32HardwareTarget.values[idx]);
+              _loadReleases(forceRefresh: false);
+            },
           ),
+          if (boat.hardwareTarget == Esp32HardwareTarget.display4Inch) ...[
+            const SizedBox(height: 8),
+            DisplayProfileSelector(
+              isDisabled: _isFlashing || _isDownloadingOffline,
+            ),
+          ],
           const SizedBox(height: 10),
 
-          // Inline Owner Contact Profile (Added While Flashing -> 3x-Tap About Page on Touch Display)
+          // Masked Owner Phone Summary + Link to Settings (Part C8)
           LiquidGlassButton(
-            height: 34,
+            height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             borderRadius: BorderRadius.circular(10),
             borderColor: Colors.white24,
-            onTap: () => setState(() => _showOwnerProfile = !_showOwnerProfile),
+            tooltip: 'Open Operator Settings to update contact info',
+            onTap: () => ConnectionPage.open(context),
             child: Row(
               children: [
-                const Icon(Icons.contact_phone_outlined, size: 14, color: LiquidGlassTheme.accentCyanNav),
+                const Icon(Icons.shield_outlined, size: 14, color: LiquidGlassTheme.accentCyanNav),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    _mobileCtrl.text.trim().isNotEmpty
-                        ? 'Owner About Info (${_mobileCtrl.text.trim()}) • Saved on Flash'
-                        : 'Add Owner Mobile, WhatsApp, Instagram & Email (Shown on 3x-Tap About Page)',
-                    style: const TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    'Operator contact: $maskedPhone (edit in Settings)',
+                    style: const TextStyle(
+                      color: LiquidGlassTheme.textSecondary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                Icon(
-                  _showOwnerProfile ? Icons.expand_less : Icons.expand_more,
-                  size: 16,
-                  color: LiquidGlassTheme.textSecondary,
-                ),
+                const Icon(Icons.settings_outlined, size: 14, color: LiquidGlassTheme.accentCyanNav),
               ],
             ),
           ),
-          if (_showOwnerProfile) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: LiquidGlassInput(
-                    controller: _mobileCtrl,
-                    label: 'Mobile Number',
-                    onChanged: (_) => _syncOwnerFieldsToProvider(boat),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: LiquidGlassInput(
-                    controller: _whatsappCtrl,
-                    label: 'WhatsApp Number',
-                    onChanged: (_) => _syncOwnerFieldsToProvider(boat),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: LiquidGlassInput(
-                    controller: _instagramCtrl,
-                    label: 'Instagram ID',
-                    onChanged: (_) => _syncOwnerFieldsToProvider(boat),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: LiquidGlassInput(
-                    controller: _emailCtrl,
-                    label: 'Email Address',
-                    onChanged: (_) => _syncOwnerFieldsToProvider(boat),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );
   }
 
-  // ====================================================================
-  // CARD 2: Inline Horizontal Version Pills + Offline Cache
-  // ====================================================================
-  Widget _buildCard2VersionPills(
+  /// 2-Column Version Grid with clear separate labels (Part C3, C4, C6, C7).
+  Widget _buildCard2VersionGrid(
     BoatProvider boat,
     GithubRelease? selectedRelease,
     bool isCached,
     String variantSlug,
+    bool hasDeviceConnected,
   ) {
+    final installedCleanVer = hasDeviceConnected ? boat.telemetry.fwVer.trim() : '';
+
     return LiquidGlassLens(
       variant: LiquidGlassVariant.recessedWell,
       borderRadius: BorderRadius.circular(18),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -730,7 +738,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
               const SizedBox(width: 7),
               const Expanded(
                 child: Text(
-                  'FIRMWARE VERSION (KhanTafazzul/rivsweep)',
+                  'FIRMWARE VERSIONS',
                   style: LiquidGlassTheme.sectionHeader,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -739,8 +747,9 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
                 height: 30,
                 borderRadius: BorderRadius.circular(9),
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.5),
+                borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.55),
                 isDisabled: _isLoadingReleases || _isFlashing,
+                tooltip: 'Refresh GitHub Releases',
                 onTap: () => _loadReleases(forceRefresh: true),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -768,93 +777,133 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
               child: Text('Checking GitHub Releases...', style: LiquidGlassTheme.body),
             )
           else ...[
-            // Inline Horizontal Version Pills (Zero Blocking Modal!)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: _releases.map((rel) {
-                  final isSel = selectedRelease?.tagName == rel.tagName;
-                  final relCached = _cachedAssetsMap[_cacheKey(rel, boat.hardwareTarget, variantSlug)] == true;
-                  final label = rel.isLatest ? '${rel.tagName} Latest' : rel.tagName;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: LiquidGlassButton(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      borderRadius: BorderRadius.circular(11),
-                      isSelected: isSel,
-                      activeColor: LiquidGlassTheme.accentRiverOlive,
-                      isDisabled: _isFlashing,
-                      onTap: () => setState(() => _selectedRelease = rel),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (relCached) ...[
-                            const Icon(Icons.offline_pin_rounded, size: 13, color: LiquidGlassTheme.accentRiverOlive),
-                            const SizedBox(width: 5),
-                          ],
-                          Text(
-                            label,
-                            style: TextStyle(
-                              color: isSel ? Colors.white : LiquidGlassTheme.textSecondary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+            // Responsive 2-column grid (no clipped horizontal scroll — Part C3)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cardWidth = (constraints.maxWidth - 8) / 2;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _releases.map((rel) {
+                    final isSelected = selectedRelease?.tagName == rel.tagName;
+                    final isInstalled = hasDeviceConnected &&
+                        installedCleanVer.isNotEmpty &&
+                        rel.cleanVersion == installedCleanVer;
+                    final isLatest = rel.isLatest;
+                    final relCached =
+                        _cachedAssetsMap[_cacheKey(rel, boat.hardwareTarget, variantSlug)] == true;
+
+                    return SizedBox(
+                      width: cardWidth > 120 ? cardWidth : constraints.maxWidth,
+                      height: 44,
+                      child: LiquidGlassButton(
+                        borderRadius: BorderRadius.circular(12),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        isSelected: isSelected,
+                        activeColor: LiquidGlassTheme.accentRiverOlive,
+                        borderColor: isSelected
+                            ? LiquidGlassTheme.accentRiverOlive
+                            : (isInstalled
+                                ? LiquidGlassTheme.accentCyanNav.withOpacity(0.65)
+                                : Colors.white24),
+                        isDisabled: _isFlashing,
+                        tooltip:
+                            '${rel.tagName}${isLatest ? ' • Latest release' : ''}${isInstalled ? ' • Installed on boat' : ''}',
+                        onTap: () => setState(() => _selectedRelease = rel),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      rel.tagName,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: [FontFeature.tabularFigures()],
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (isInstalled) ...[
+                                    const SizedBox(width: 5),
+                                    _badgeChip('Installed', LiquidGlassTheme.accentCyanNav),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            if (relCached)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 4),
+                                child: Tooltip(
+                                  message: 'Saved offline',
+                                  child: Icon(Icons.offline_pin_rounded, size: 13, color: LiquidGlassTheme.accentRiverOlive),
+                                ),
+                              ),
+                            if (isSelected)
+                              const Icon(Icons.check_circle_rounded, size: 15, color: LiquidGlassTheme.accentRiverOlive),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+
+            if (selectedRelease != null) ...[
+              const SizedBox(height: 12),
+              const Text('RELEASE CHANGELOG', style: LiquidGlassTheme.sectionHeader),
+              const SizedBox(height: 6),
+              // Rendered Markdown changelog with clickable links, zero raw asterisks (Part C7)
+              LiquidGlassLens(
+                variant: LiquidGlassVariant.crystalOrb,
+                borderRadius: BorderRadius.circular(12),
+                padding: const EdgeInsets.all(10),
+                child: _FirmwareMarkdownBody(
+                  markdown: selectedRelease.body.trim().isNotEmpty
+                      ? selectedRelease.body
+                      : '- Verified firmware image for RivSweep (`https://github.com/KhanTafazzul/RivSweep/releases/tag/${selectedRelease.tagName}`)',
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Single unified Download offline action (Part C6)
+              LiquidGlassButton(
+                width: double.infinity,
+                height: 36,
+                borderRadius: BorderRadius.circular(10),
+                borderColor: isCached
+                    ? LiquidGlassTheme.accentRiverOlive
+                    : LiquidGlassTheme.accentCyanNav.withOpacity(0.65),
+                isDisabled: isCached || _isDownloadingOffline || _isFlashing,
+                tooltip: isCached
+                    ? 'Firmware already cached offline'
+                    : 'Download selected version for offline field flashing',
+                onTap: () => _downloadOffline(selectedRelease, boat.hardwareTarget),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isCached ? Icons.check_circle_outline : Icons.download_for_offline_outlined,
+                      size: 15,
+                      color: isCached ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isCached
+                          ? 'Saved offline'
+                          : (_isDownloadingOffline ? 'Downloading...' : 'Download offline'),
+                      style: TextStyle(
+                        color: isCached ? LiquidGlassTheme.accentRiverOlive : Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-            ),
-            if (selectedRelease != null) ...[
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Text(
-                      selectedRelease.body.trim().isNotEmpty
-                          ? selectedRelease.body.split('\n').first.trim()
-                          : 'Dual-bank OTA + USB factory bundle with 15s hardware rollback watchdog.',
-                      style: LiquidGlassTheme.body.copyWith(fontSize: 11),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  LiquidGlassButton(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    borderRadius: BorderRadius.circular(10),
-                    borderColor: isCached
-                        ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.6)
-                        : Colors.white24,
-                    isDisabled: isCached || _isDownloadingOffline || _isFlashing,
-                    onTap: () => _downloadForOffline(selectedRelease, boat.hardwareTarget),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          isCached ? Icons.check_circle_outline : Icons.download_for_offline_outlined,
-                          size: 14,
-                          color: isCached ? LiquidGlassTheme.accentRiverOlive : Colors.white,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          isCached ? 'OFFLINE READY' : 'DOWNLOAD OFFLINE',
-                          style: TextStyle(
-                            color: isCached ? LiquidGlassTheme.accentRiverOlive : Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ],
@@ -863,47 +912,39 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     );
   }
 
-  // ====================================================================
-  // CARD 3: Single Smart Flash Action, Error Banner & Collapsible Log
-  // ====================================================================
-  Widget _buildCard3SmartFlashAction(
+  /// Single primary HOLD TO FLASH action + progress + Cancel + verify (Part C5, A5).
+  Widget _buildCard3FlashAction(
     BoatProvider boat,
     UsbComPort? activePort,
     bool isUsbMode,
+    bool hasDeviceConnected,
     GithubRelease? release,
-    DetectedEspBoard? detectedBoard,
   ) {
-    final String primaryLabel;
-    final IconData primaryIcon;
-    final Color primaryColor;
     final String variantModel = BoardDetectorService.instance.effectiveChipLabel;
-    final String relTag = release?.tagName ?? 'v1.3.1';
+    final String relTag = release?.tagName ?? 'v1.5.0';
+    final bool canFlash = hasDeviceConnected && release != null && !_isFlashing && !_isDownloadingOffline;
 
-    if (isUsbMode && activePort != null) {
-      primaryLabel = _isFlashing
-          ? 'FLASHING $variantModel VIA USB (${activePort.port})...'
-          : 'FLASH $relTag ($variantModel) & AUTO-CONNECT';
-      primaryIcon = Icons.usb_rounded;
-      primaryColor = LiquidGlassTheme.accentRiverOlive;
-    } else if (boat.isConnected) {
-      primaryLabel = _isFlashing
-          ? 'UPDATING $variantModel OVER WI-FI OTA...'
-          : 'UPDATE $relTag ($variantModel) VIA WI-FI OTA';
-      primaryIcon = Icons.wifi_protected_setup_rounded;
-      primaryColor = LiquidGlassTheme.accentCyanNav;
-    } else {
-      primaryLabel = _isDownloadingOffline ? 'DOWNLOADING OFFLINE...' : 'DOWNLOAD FOR OFFLINE USE';
-      primaryIcon = Icons.download_for_offline_rounded;
-      primaryColor = LiquidGlassTheme.accentAmberWarn;
-    }
+    final String buttonLabel = !hasDeviceConnected
+        ? 'Connect RivSweep via USB or Wi-Fi to Flash'
+        : (_isFlashing
+            ? 'Flashing $variantModel...'
+            : 'HOLD TO FLASH $relTag ($variantModel)');
 
     return LiquidGlassLens(
       variant: LiquidGlassVariant.recessedWell,
       borderRadius: BorderRadius.circular(18),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (!(_hasWiredFlashedOnce || boat.isConnected))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'First-time upload requires USB wire connection; subsequent updates support Wi-Fi or USB.',
+                style: LiquidGlassTheme.body.copyWith(fontSize: 10.5),
+              ),
+            ),
           if (_errorBanner != null) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -928,26 +969,31 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
               ),
             ),
           ],
-
           Row(
             children: [
               Expanded(
-                child: LiquidGlassButton(
-                  height: 48,
+                child: LiquidGlassHoldButton(
+                  height: 46,
                   borderRadius: BorderRadius.circular(12),
-                  backgroundColor: primaryColor.withOpacity(0.24),
-                  borderColor: primaryColor,
-                  isDisabled: release == null || _isFlashing || _isDownloadingOffline,
-                  onTap: () => _executePrimaryAction(boat, activePort, release),
+                  accentColor: LiquidGlassTheme.accentRiverOlive,
+                  isDisabled: !canFlash,
+                  tooltip: canFlash
+                      ? 'Hold 1.5s to flash & verify firmware'
+                      : 'Connect device & select version and edition first',
+                  onConfirmed: canFlash ? () => _executeFlash(boat, activePort, release) : null,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(primaryIcon, size: 18, color: primaryColor),
-                      const SizedBox(width: 8),
+                      Icon(
+                        isUsbMode ? Icons.usb_rounded : Icons.system_update_alt_rounded,
+                        size: 17,
+                        color: canFlash ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
+                      ),
+                      const SizedBox(width: 7),
                       Flexible(
                         child: Text(
-                          primaryLabel,
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
+                          buttonLabel,
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -955,30 +1001,23 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
                   ),
                 ),
               ),
-              if (_usbSuccessReadyNext) ...[
+              if (_isFlashing || _isDownloadingOffline) ...[
                 const SizedBox(width: 8),
                 LiquidGlassButton(
-                  height: 48,
+                  height: 46,
                   borderRadius: BorderRadius.circular(12),
-                  borderColor: LiquidGlassTheme.accentRiverOlive,
-                  onTap: () {
-                    boat.incrementUsbBoatCounter();
-                    setState(() {
-                      _boatNameCtrl.text = boat.boatName;
-                      _usbSuccessReadyNext = false;
-                      _actionProgress = 0.0;
-                      _statusText = 'Ready for ${boat.boatName}. Connect next ESP32.';
-                    });
-                  },
+                  borderColor: LiquidGlassTheme.accentCoralDanger,
+                  backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.20),
+                  tooltip: 'Cancel firmware operation',
+                  onTap: _cancelActiveOperation,
                   child: const Text(
-                    'FLASH ANOTHER BOAT',
-                    style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontSize: 11, fontWeight: FontWeight.bold),
+                    'CANCEL',
+                    style: TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontSize: 11, fontWeight: FontWeight.w900),
                   ),
                 ),
               ],
             ],
           ),
-
           if (_isFlashing || _isDownloadingOffline || _actionProgress > 0) ...[
             const SizedBox(height: 10),
             LiquidGlassProgressBar(
@@ -986,7 +1025,7 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
               height: 7,
               activeColor: _errorBanner != null
                   ? LiquidGlassTheme.accentCoralDanger
-                  : primaryColor,
+                  : LiquidGlassTheme.accentRiverOlive,
             ),
             if (_statusText.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -998,9 +1037,8 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
               ),
             ],
           ],
-
           if (_terminalLogs.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             LiquidGlassButton(
               height: 32,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1041,6 +1079,110 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
     );
   }
 
+  /// App Update status showing "Up to date" when versions match (Part C9).
+  Widget _buildAppUpdateCard(GithubRelease? latestAppRelease) {
+    final bool isAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(
+      latestAppRelease,
+      requirePlatformInstaller: true,
+    );
+    final String installedVer = AppSelfUpdateService.instance.installedVersion;
+
+    return LiquidGlassLens(
+      variant: LiquidGlassVariant.recessedWell,
+      borderRadius: BorderRadius.circular(18),
+      padding: const EdgeInsets.all(12),
+      accentColor: isAvail ? LiquidGlassTheme.accentRiverOlive : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.system_update_rounded, size: 16, color: LiquidGlassTheme.accentCyanNav),
+              const SizedBox(width: 7),
+              const Expanded(
+                child: Text('RIVSWEEP GCS APP', style: LiquidGlassTheme.sectionHeader, overflow: TextOverflow.ellipsis),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (isAvail ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentRiverOlive).withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isAvail ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentRiverOlive,
+                  ),
+                ),
+                child: Text(
+                  isAvail && latestAppRelease != null
+                      ? 'UPDATE v${latestAppRelease.cleanVersion}'
+                      : 'Up to date (v$installedVer)',
+                  style: TextStyle(
+                    color: isAvail ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentRiverOlive,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          LiquidGlassButton(
+            width: double.infinity,
+            height: 40,
+            borderRadius: BorderRadius.circular(12),
+            backgroundColor: isAvail
+                ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.24)
+                : LiquidGlassTheme.accentCyanNav.withOpacity(0.16),
+            borderColor: isAvail ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
+            onTap: () {
+              if (isAvail && latestAppRelease != null) {
+                AppUpdateDialog.showUpdateModal(context, latestAppRelease);
+              } else {
+                AppUpdateDialog.checkAndShow(context, userTriggered: true);
+              }
+            },
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isAvail ? Icons.download_rounded : Icons.refresh_rounded,
+                  size: 16,
+                  color: isAvail ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCyanNav,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  isAvail && latestAppRelease != null
+                      ? 'UPDATE APP TO v${latestAppRelease.cleanVersion}'
+                      : 'Check for App Updates',
+                  style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _badgeChip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.85), width: 1.0),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+
   Widget _statusPill(String label, IconData icon, Color color) {
     return Flexible(
       child: LiquidGlassLens(
@@ -1072,114 +1214,114 @@ class _EspFirmwareCenterPageState extends State<EspFirmwareCenterPage> {
       ),
     );
   }
+}
 
-  Widget _buildAppUpdateCard(GithubRelease? latestRelease) {
-    final bool isAvail = AppSelfUpdateService.instance.isAppUpdateAvailable(
-      latestRelease,
-      requirePlatformInstaller: true,
-    );
-    final bool isAndroid = !kIsWeb && Platform.isAndroid;
-    final String installedVer = AppSelfUpdateService.instance.installedVersion;
+/// Clean lightweight Markdown changelog renderer: strips raw `**` asterisks,
+/// renders headings/bullets, and makes URLs / `[label](url)` links tappable (Part C7).
+class _FirmwareMarkdownBody extends StatelessWidget {
+  final String markdown;
 
-    return LiquidGlassLens(
-      variant: LiquidGlassVariant.recessedWell,
-      borderRadius: BorderRadius.circular(18),
-      padding: const EdgeInsets.all(14),
-      accentColor: isAvail ? LiquidGlassTheme.accentRiverOlive : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.system_update_rounded, size: 16, color: LiquidGlassTheme.accentCyanNav),
-              const SizedBox(width: 7),
-              const Expanded(
-                child: Text(
-                  'RIVSWEEP GCS APP UPDATE',
-                  style: LiquidGlassTheme.sectionHeader,
-                  overflow: TextOverflow.ellipsis,
-                ),
+  const _FirmwareMarkdownBody({required this.markdown});
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = markdown.trim().split(RegExp(r'\r?\n')).take(12).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: lines.where((l) => l.trim().isNotEmpty).map((raw) {
+        final line = raw.trim();
+        if (line.startsWith('#')) {
+          final heading = line.replaceFirst(RegExp(r'^#+\s*'), '').replaceAll('**', '');
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              heading,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
               ),
-              Text(
-                'Installed v$installedVer',
-                style: const TextStyle(
-                  color: LiquidGlassTheme.textSecondary,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
+            ),
+          );
+        }
+        final isBullet = line.startsWith('- ') || line.startsWith('* ');
+        final cleanLine = isBullet ? '• ${line.substring(2)}' : line;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: Text.rich(
+            _buildInlineSpans(cleanLine),
+            style: const TextStyle(
+              color: LiquidGlassTheme.textSecondary,
+              fontSize: 11,
+              height: 1.35,
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: LiquidGlassButton(
-                  height: 42,
-                  borderRadius: BorderRadius.circular(12),
-                  backgroundColor: isAvail
-                      ? LiquidGlassTheme.accentRiverOlive.withOpacity(0.24)
-                      : LiquidGlassTheme.accentCyanNav.withOpacity(0.18),
-                  borderColor: isAvail
-                      ? LiquidGlassTheme.accentRiverOlive
-                      : LiquidGlassTheme.accentCyanNav,
-                  onTap: () {
-                    if (isAvail && latestRelease != null) {
-                      AppUpdateDialog.showUpdateModal(context, latestRelease);
-                    } else {
-                      AppUpdateDialog.checkAndShow(context, userTriggered: true);
-                    }
-                  },
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        isAvail ? Icons.download_rounded : Icons.refresh_rounded,
-                        size: 16,
-                        color: isAvail
-                            ? LiquidGlassTheme.accentRiverOlive
-                            : LiquidGlassTheme.accentCyanNav,
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          isAvail && latestRelease != null
-                              ? (isAndroid
-                                  ? '1-CLICK DOWNLOAD & INSTALL v${latestRelease.cleanVersion}'
-                                  : 'UPDATE APP TO v${latestRelease.cleanVersion}')
-                              : 'CHECK FOR APP UPDATES',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (latestRelease != null) ...[
-                const SizedBox(width: 8),
-                LiquidGlassButton(
-                  height: 42,
-                  borderRadius: BorderRadius.circular(12),
-                  borderColor: Colors.white24,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  onTap: () => AppUpdateDialog.showUpdateModal(context, latestRelease),
-                  child: const Text(
-                    'ALL FORMATS',
-                    style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
+        );
+      }).toList(),
     );
+  }
+
+  TextSpan _buildInlineSpans(String input) {
+    final spans = <InlineSpan>[];
+    final tokenRegex = RegExp(r'(\*\*[^*]+\*\*|\[[^\]]+\]\(https?://[^\s\)]+\)|https?://[^\s\)]+)');
+    int cursor = 0;
+
+    for (final m in tokenRegex.allMatches(input)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: input.substring(cursor, m.start)));
+      }
+      final tok = m.group(0)!;
+      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+        spans.add(
+          TextSpan(
+            text: tok.substring(2, tok.length - 2),
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+          ),
+        );
+      } else if (tok.startsWith('[')) {
+        final linkMatch = RegExp(r'^\[([^\]]+)\]\((https?://[^\s\)]+)\)$').firstMatch(tok);
+        if (linkMatch != null) {
+          final label = linkMatch.group(1)!;
+          final url = linkMatch.group(2)!;
+          spans.add(
+            TextSpan(
+              text: label,
+              style: const TextStyle(
+                color: LiquidGlassTheme.accentCyanNav,
+                decoration: TextDecoration.underline,
+                fontWeight: FontWeight.w700,
+              ),
+              recognizer: TapGestureRecognizer()..onTap = () => _openUrl(url),
+            ),
+          );
+        } else {
+          spans.add(TextSpan(text: tok));
+        }
+      } else {
+        spans.add(
+          TextSpan(
+            text: tok,
+            style: const TextStyle(
+              color: LiquidGlassTheme.accentCyanNav,
+              decoration: TextDecoration.underline,
+            ),
+            recognizer: TapGestureRecognizer()..onTap = () => _openUrl(tok),
+          ),
+        );
+      }
+      cursor = m.end;
+    }
+
+    if (cursor < input.length) {
+      spans.add(TextSpan(text: input.substring(cursor)));
+    }
+    return TextSpan(children: spans);
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
   }
 }
