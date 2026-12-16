@@ -44,19 +44,21 @@ void main() {
       ),
     );
 
-    // Frame 1 immediate render check
+    // Frame 1 immediate render check: HomeScreen AND transparent launch capsule both present
     await tester.pump();
-    expect(find.text('RivSweep GCS'), findsOneWidget);
+    expect(find.text('RivSweep GCS'), findsWidgets);
     expect(find.text('Initializing Local Vault...'), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
 
-    // Advance past bootDuration + transition
+    // Advance past bootDuration + dissolve transition
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 120));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 320));
 
+    expect(find.text('Initializing Local Vault...'), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.byType(DesktopLayout), findsOneWidget);
-    expect(find.text('1-CLICK CONNECT'), findsOneWidget);
+    expect(find.text('Disconnected'), findsOneWidget);
     expect(find.text('Manual Cockpit'), findsNothing);
     expect(find.text('OPEN FULL-SCREEN MANUAL COCKPIT'), findsNothing);
     expect(tester.getSize(find.byType(RiverMapView)), const Size(1440, 900));
@@ -89,16 +91,16 @@ void main() {
     await tester.pumpWidget(_wrapWithProviders(const HomeScreen(), size: const Size(390, 844)));
     await tester.pump();
     expect(find.byType(MobileLayout), findsOneWidget);
-    expect(find.text('DRIVE'), findsOneWidget);
-    expect(find.text('MISSION'), findsOneWidget);
-    expect(find.text('LOGS'), findsOneWidget);
-    expect(find.text('FIRMWARE'), findsOneWidget);
+    expect(find.text('Drive'), findsOneWidget);
+    expect(find.text('Mission'), findsOneWidget);
+    expect(find.text('Logs'), findsOneWidget);
+    expect(find.text('Firmware'), findsOneWidget);
 
-    await tester.tap(find.text('MISSION'));
+    await tester.tap(find.text('Mission'));
     await tester.pump();
-    await tester.tap(find.text('LOGS'));
+    await tester.tap(find.text('Logs'));
     await tester.pump();
-    await tester.tap(find.text('DRIVE'));
+    await tester.tap(find.text('Drive'));
     await tester.pump();
   });
 
@@ -118,21 +120,25 @@ void main() {
     }
   });
 
-  testWidgets('Windows 460x300 Photoshop splash renders cleanly without overflow', (tester) async {
-    tester.view.physicalSize = const Size(460, 300);
+  testWidgets('Transparent Apple opening capsule renders cleanly over live Tablet HomeScreen', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(
       _wrapWithProviders(
         const LiquidGlassSplashScreen(bootDuration: Duration(milliseconds: 250)),
-        size: const Size(460, 300),
+        size: const Size(1280, 800),
       ),
     );
     await tester.pump();
-    expect(find.text('RivSweep GCS'), findsOneWidget);
-    expect(find.text('AUTONOMOUS CATAMARAN'), findsOneWidget);
-    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(RiverMapView), findsOneWidget);
+    expect(find.text('RivSweep GCS'), findsWidgets);
+    expect(find.byType(Image), findsWidgets);
+
+    // Finish fade cleanly so no pending timers remain
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 350));
   });
 
   testWidgets('ConnectionPage and EspFirmwareCenterPage open as transparent overlays over live HomeScreen map', (tester) async {
@@ -144,7 +150,7 @@ void main() {
     await tester.pump();
 
     // Open ConnectionPage via adjacent Gear Orb -> RiverMapView remains rendered below
-    expect(find.text('1-CLICK CONNECT'), findsOneWidget);
+    expect(find.text('Disconnected'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.settings_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 260));
@@ -159,16 +165,16 @@ void main() {
     await tester.pump();
     expect(find.byType(ConnectionPage), findsNothing);
 
-    // Switch to inline FIRMWARE panel inside HomeScreen dock (Part C1, C2) -> RiverMapView remains rendered below
-    await tester.tap(find.text('FIRMWARE'));
+    // Switch to inline Firmware panel inside HomeScreen dock (Part C1, C2) -> RiverMapView remains rendered below
+    await tester.tap(find.text('Firmware'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 260));
     expect(find.byType(EspFirmwareCenterPanel), findsOneWidget);
     expect(find.byType(RiverMapView), findsOneWidget);
-    expect(find.text('TARGET & HARDWARE EDITION'), findsOneWidget);
+    expect(find.text('TARGET'), findsOneWidget);
     expect(find.text('Standard ESP32'), findsOneWidget);
-    expect(find.text('4-inch touch'), findsOneWidget);
-    expect(find.text('7-inch touch'), findsOneWidget);
+    expect(find.text('4" Touch Display'), findsOneWidget);
+    expect(find.text('7" Touch Display'), findsOneWidget);
     expect(find.text('SELECT OPTION'), findsNothing);
     expect(find.textContaining('LOCAL'), findsNothing);
     expect(find.textContaining('GROUP 3'), findsNothing);

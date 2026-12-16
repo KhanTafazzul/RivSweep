@@ -384,25 +384,15 @@ Detected flash size: 4MB
 
       expect(find.text('ESP32-S3 (Rev v0.2 • 8MB Flash) • COM5 • USB'), findsOneWidget);
       expect(find.text('ESP32-S3 (Auto-Detected)'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.textContaining('First-time upload requires USB wire'),
-        120.0,
-        scrollable: find.byType(Scrollable).first,
-      );
       expect(find.textContaining('First-time upload requires USB wire'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.textContaining('HOLD TO FLASH'),
-        120.0,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.textContaining('HOLD TO FLASH'), findsOneWidget);
+      expect(find.textContaining('Hold to flash'), findsOneWidget);
       expect(find.textContaining('(ESP32-S3)'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Check for App Updates'),
+        find.text('Check for app updates'),
         150.0,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Check for App Updates'), findsOneWidget);
+      expect(find.text('Check for app updates'), findsOneWidget);
     });
 
     testWidgets('Mobile HUD shows live UPDATE pill and opens AppUpdateDialog on tap', (tester) async {
@@ -432,8 +422,8 @@ Detected flash size: 4MB
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('UPDATE v1.4.0'), findsOneWidget);
-      await tester.tap(find.text('UPDATE v1.4.0'));
+      expect(find.text('Update v1.4.0'), findsOneWidget);
+      await tester.tap(find.text('Update v1.4.0'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
       expect(find.text('APP UPDATE AVAILABLE'), findsOneWidget);

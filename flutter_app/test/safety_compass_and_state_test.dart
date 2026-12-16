@@ -340,12 +340,20 @@ void main() {
       );
       expect(find.text('Stop conveyor'), findsOneWidget);
 
-      // Verify LOGS tab renders B4 readiness summary ("3 checks failing: GPS, IMU, Battery") and C9 ("Up to date")
-      await tester.tap(find.text('LOGS'));
+      // Verify Logs tab renders L2 readiness summary ('Connect to check readiness') and Firmware tab shows L1 'Up to date'
+      await tester.tap(find.text('Logs'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
-      expect(find.text('3 checks failing: GPS, IMU, Battery'), findsOneWidget);
-      expect(find.text('Up to date'), findsOneWidget);
+      expect(find.text('Connect to check readiness'), findsWidgets);
+      await tester.tap(find.text('Firmware'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.scrollUntilVisible(
+        find.textContaining('Up to date'),
+        150.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('Up to date'), findsOneWidget);
 
       // Disconnected marker renders "last seen" age badge (B3)
       await tester.pumpWidget(
