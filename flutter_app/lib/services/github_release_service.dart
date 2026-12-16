@@ -424,6 +424,11 @@ class GithubReleaseService {
   List<GithubRelease> _cachedReleases = [];
   List<GithubRelease> get releases => List.unmodifiable(_cachedReleases);
 
+  @visibleForTesting
+  void setReleasesForTest(List<GithubRelease> list) {
+    _cachedReleases = List<GithubRelease>.from(list);
+  }
+
   Future<File> _getCacheIndexFile() async {
     final dir = await getApplicationSupportDirectory();
     return File(p.join(dir.path, 'github_releases_cache.json'));
@@ -496,39 +501,43 @@ class GithubReleaseService {
       debugPrint('[GithubReleaseService] Cache read error: $e');
     }
 
-    // Default safe fallback if repo hasn't published tags yet
+    // Default safe fallback if repo hasn't published tags yet or offline without cache
     if (_cachedReleases.isEmpty) {
       _cachedReleases = [
         GithubRelease(
-          id: 1,
-          tagName: 'v1.0.0',
-          name: 'RivSweep Initial Release v1.0.0',
-          body: 'Dual-bank OTA firmware with auto-detect USB installer and wireless sync.',
-          publishedAt: DateTime.now(),
+          id: 155,
+          tagName: 'v1.5.5',
+          name: 'RivSweep v1.5.5 — Optical Liquid Glass & Tablet UX Overhaul',
+          body: '''### What's New & Fixed in v1.5.5
+- **Real Apple Optical Liquid Glass Shader (`apple_liquid_glass.frag`):** Added live GLSL center dome magnification paired with 3x+ stronger corner/border meniscus refraction and chromatic dispersion across panels, orbs, top bar, and dialogs — zero thick white/blue painted borders.
+- **Live Map Pan & Zoom Refraction Tracking:** Synced glass backdrop sampling to live map drag, zoom, rotation, and async tile loads so glass never freezes on stale map coordinates.
+- **Single-Window Desktop Launch & Transparent Opening:** Replaced the small 460x300 loading box and second splash screen with a direct centered 1280x760 window and transparent Apple Liquid Glass opening capsule.
+- **Unified Theme, Safety & Field Polish:** Bundled offline Inter + JetBrains Mono typography, 3-step connection stepper, strict `No data` offline indicators, sticky Hold-to-Flash bar, and masked operator/Wi-Fi privacy.''',
+          publishedAt: DateTime(2026, 12, 16),
           isLatest: true,
           assets: [
             for (final chip in const ['esp32', 'esp32s3', 'esp32c3', 'esp32s2', 'esp32c6']) ...[
               GithubReleaseAsset(
                 name: GithubRelease.variantFactoryFileName(chip),
                 browserDownloadUrl:
-                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/${GithubRelease.variantFactoryFileName(chip)}',
+                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.5.5/${GithubRelease.variantFactoryFileName(chip)}',
                 size: 1085952,
               ),
               GithubReleaseAsset(
                 name: GithubRelease.variantOtaFileName(chip),
                 browserDownloadUrl:
-                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/${GithubRelease.variantOtaFileName(chip)}',
+                    'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.5.5/${GithubRelease.variantOtaFileName(chip)}',
                 size: 1020416,
               ),
             ],
             const GithubReleaseAsset(
               name: 'RivSweep-GCS-Windows.exe',
-              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/RivSweep-GCS-Windows.exe',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.5.5/RivSweep-GCS-Windows.exe',
               size: 25000000,
             ),
             const GithubReleaseAsset(
               name: 'RivSweep-GCS-Android.apk',
-              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.0.0/RivSweep-GCS-Android.apk',
+              browserDownloadUrl: 'https://github.com/$kGithubOwner/$kGithubRepo/releases/download/v1.5.5/RivSweep-GCS-Android.apk',
               size: 35000000,
             ),
           ],

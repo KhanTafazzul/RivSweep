@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/rivsweep_theme.dart';
 import 'liquid_glass.dart';
 
 /// 100% Water-Droplet Apple Liquid Glass Virtual Joystick Orb.
@@ -59,140 +60,125 @@ class _LiquidGlassJoystickState extends State<LiquidGlassJoystick> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final radius = widget.size / 2.0;
     final knobRadius = widget.size * 0.22;
     final disabled = widget.isDisabled;
     final accent = disabled
-        ? LiquidGlassTheme.textMuted
-        : (_isActive
-            ? LiquidGlassTheme.accentRiverOlive
-            : LiquidGlassTheme.accentCyanNav);
+        ? p.neutralGrey
+        : (_isActive ? p.safeGreen : p.infoBlue);
 
-    return GestureDetector(
-      onPanStart: disabled
-          ? null
-          : (details) {
-              HapticFeedback.lightImpact();
-              setState(() => _isActive = true);
-              _updatePosition(details.localPosition, radius);
-              _startKeepalive();
-            },
-      onPanUpdate: disabled ? null : (details) => _updatePosition(details.localPosition, radius),
-      onPanEnd: disabled ? null : (_) => _resetPosition(),
-      onPanCancel: disabled ? null : () => _resetPosition(),
-      child: Opacity(
-        opacity: disabled ? 0.45 : 1.0,
-        child: LiquidGlassLens(
-          variant: LiquidGlassVariant.crystalOrb,
-          width: widget.size,
-          height: widget.size,
-          borderRadius: BorderRadius.circular(radius),
-          accentColor: disabled
-              ? Colors.white24
-              : (_isActive ? LiquidGlassTheme.accentRiverOlive : null),
-          isPressed: _isActive && !disabled,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-            // Inner concentric water-ring reticle
-            Container(
-              width: widget.size * 0.62,
-              height: widget.size * 0.62,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.14),
-                  width: 0.9,
-                ),
-              ),
-            ),
-
-            // Subtle glass crosshair axes
-            Container(
-              width: 1.0,
-              height: widget.size * 0.72,
-              color: Colors.white.withOpacity(0.15),
-            ),
-            Container(
-              width: widget.size * 0.72,
-              height: 1.0,
-              color: Colors.white.withOpacity(0.15),
-            ),
-
-            // 3D Water-Droplet Glass Thumb Orb
-            Transform.translate(
-              offset: _knobPosition,
-              child: AnimatedContainer(
-                duration: _isActive ? Duration.zero : LiquidGlassTheme.fastMotion,
-                curve: LiquidGlassTheme.springCurve,
-                width: knobRadius * 2,
-                height: knobRadius * 2,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    center: const Alignment(-0.32, -0.32),
-                    radius: 0.95,
-                    colors: [
-                      Colors.white.withOpacity(0.92),
-                      Colors.white.withOpacity(0.32),
-                      accent.withOpacity(0.35),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withOpacity(0.88),
-                    width: 1.3,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withOpacity(_isActive ? 0.55 : 0.28),
-                      blurRadius: _isActive ? 14 : 8,
-                    ),
-                    const BoxShadow(
-                      color: Colors.black54,
-                      blurRadius: 8,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: Container(
-                    width: 8,
-                    height: 8,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onPanStart: disabled
+              ? null
+              : (details) {
+                  HapticFeedback.lightImpact();
+                  setState(() => _isActive = true);
+                  _updatePosition(details.localPosition, radius);
+                  _startKeepalive();
+                },
+          onPanUpdate: disabled ? null : (details) => _updatePosition(details.localPosition, radius),
+          onPanEnd: disabled ? null : (_) => _resetPosition(),
+          onPanCancel: disabled ? null : () => _resetPosition(),
+          child: Opacity(
+            opacity: disabled ? RivSweepTheme.disabledOpacity : 1.0,
+            child: LiquidGlassLens(
+              variant: LiquidGlassVariant.crystalOrb,
+              width: widget.size,
+              height: widget.size,
+              borderRadius: BorderRadius.circular(radius),
+              accentColor: disabled ? p.neutralGrey : (_isActive ? p.safeGreen : null),
+              isPressed: _isActive && !disabled,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: widget.size * 0.62,
+                    height: widget.size * 0.62,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: accent,
-                      boxShadow: [
-                        BoxShadow(color: accent.withOpacity(0.7), blurRadius: 6),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (disabled && widget.disabledReason != null)
-                Positioned(
-                  bottom: 10,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xCC0F172A),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: Text(
-                      widget.disabledReason!,
-                      style: const TextStyle(
-                        color: LiquidGlassTheme.textSecondary,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
+                      border: Border.all(
+                        color: p.rimLightEdge,
+                        width: 0.9,
                       ),
                     ),
                   ),
-                ),
-            ],
+                  Container(
+                    width: 1.0,
+                    height: widget.size * 0.72,
+                    color: p.rimLightEdge,
+                  ),
+                  Container(
+                    width: widget.size * 0.72,
+                    height: 1.0,
+                    color: p.rimLightEdge,
+                  ),
+                  Transform.translate(
+                    offset: _knobPosition,
+                    child: AnimatedContainer(
+                      duration: _isActive ? Duration.zero : LiquidGlassTheme.fastMotion,
+                      curve: LiquidGlassTheme.springCurve,
+                      width: knobRadius * 2,
+                      height: knobRadius * 2,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          center: const Alignment(-0.32, -0.32),
+                          radius: 0.95,
+                          colors: [
+                            p.textPrimary.withOpacity(0.92),
+                            p.textPrimary.withOpacity(0.32),
+                            accent.withOpacity(0.35),
+                          ],
+                        ),
+                        border: Border.all(
+                          color: p.textPrimary.withOpacity(0.85),
+                          width: 1.3,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accent.withOpacity(_isActive ? 0.50 : 0.25),
+                            blurRadius: _isActive ? 14 : 8,
+                          ),
+                          BoxShadow(
+                            color: p.scrollShadow,
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+        // D7: Place disabled/status label below the joystick so it is never clipped
+        if (disabled && widget.disabledReason != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            widget.disabledReason!,
+            style: p.secondary.copyWith(color: p.neutralGreyText),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
     );
   }
 

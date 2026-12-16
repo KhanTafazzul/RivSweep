@@ -8,21 +8,23 @@ import '../providers/mission_provider.dart';
 import '../screens/esp_firmware_center_page.dart';
 import '../screens/operator_guide_page.dart';
 import '../screens/rth_route_test_page.dart';
-import '../services/app_self_update_service.dart';
 import '../services/database_service.dart';
 import '../services/device_location_service.dart';
-import 'app_update_dialog.dart';
+import '../theme/rivsweep_theme.dart';
 import 'joystick_pad.dart';
 import 'liquid_glass.dart';
 
-/// Domain-separated 4-Tab Water-Droplet Apple Liquid Glass Control Dock:
-/// Tab 0: DRIVE (Manual Piloting & Deck Hardware)
-/// Tab 1: MISSION (Autonomous Routing, Geofence & Map Layers)
-/// Tab 2: LOGS (Pre-Launch Readiness, Live Telemetry, CSV Vault & Field Guide)
-/// Tab 3: FIRMWARE (Opens dedicated EspFirmwareCenterPage)
+enum _HomeSource { boatGps, deviceGps }
+
+/// 4-Tab Water-Droplet Apple Liquid Glass Control Dock:
+/// Tab 0: Drive (Safety-Gated Manual Piloting & Hardware)
+/// Tab 1: Mission (Setup, Safety, Zones, Overlays)
+/// Tab 2: Logs (Pre-Launch Readiness, Live Telemetry, Mission Log & Guide)
+/// Tab 3: Firmware (Inline Firmware Center Panel)
 class GlassControlDock extends StatefulWidget {
   final int selectedTab;
   final ValueChanged<int> onTabChanged;
+  final VoidCallback? onCloseInspector;
   final bool showSegmentedHeader;
   final ScrollController? scrollController;
   final bool compact;
@@ -31,6 +33,7 @@ class GlassControlDock extends StatefulWidget {
     super.key,
     required this.selectedTab,
     required this.onTabChanged,
+    this.onCloseInspector,
     this.showSegmentedHeader = true,
     this.scrollController,
     this.compact = false,
@@ -41,37 +44,35 @@ class GlassControlDock extends StatefulWidget {
 }
 
 class _GlassControlDockState extends State<GlassControlDock> {
-  int _dbCount = 0;
   List<Map<String, String>> _actionLogs = const [];
   bool _setupExpanded = true;
   bool _safetyExpanded = true;
   bool _zonesExpanded = true;
   bool _overlaysExpanded = false;
+  _HomeSource _homeSource = _HomeSource.boatGps;
 
   @override
   void initState() {
     super.initState();
-    _refreshDbCount();
+    _refreshLogs();
   }
 
-  Future<void> _refreshDbCount() async {
-    final count = await DatabaseService.instance.getTelemetryCount();
-    final actions = await DatabaseService.instance.getOperatorActionLogs(limit: 12);
+  Future<void> _refreshLogs() async {
+    final actions = await DatabaseService.instance.getOperatorActionLogs(limit: 40);
     if (mounted) {
       setState(() {
-        _dbCount = count;
         _actionLogs = actions;
       });
     }
   }
 
   void _handleTabTap(int idx) {
-    // Part C1: FIRMWARE renders inline inside the panel stack just like DRIVE/MISSION/LOGS.
     widget.onTabChanged(idx);
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final boat = context.watch<BoatProvider>();
     final mission = context.watch<MissionProvider>();
     final safeTab = widget.selectedTab.clamp(0, 3);
@@ -80,18 +81,48 @@ class _GlassControlDockState extends State<GlassControlDock> {
       children: [
         if (widget.showSegmentedHeader) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-            child: LiquidGlassSegmentedControl(
-              selectedIndex: safeTab,
-              items: const ['DRIVE', 'MISSION', 'LOGS', 'FIRMWARE'],
-              icons: const [
-                Icons.gamepad_outlined,
-                Icons.alt_route_rounded,
-                Icons.analytics_outlined,
-                Icons.memory_rounded,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: LiquidGlassSegmentedControl(
+                    selectedIndex: safeTab,
+                    items: const ['Drive', 'Mission', 'Logs', 'Firmware'],
+                    icons: const [
+                      Icons.gamepad_outlined,
+                      Icons.alt_route_rounded,
+                      Icons.analytics_outlined,
+                      Icons.memory_rounded,
+                    ],
+                    onSelect: _handleTabTap,
+                    height: widget.compact ? 42 : 44,
+                    activeColor: p.infoBlue,
+                  ),
+                ),
+                if (widget.onCloseInspector != null) ...[
+                  const SizedBox(width: 8),
+                  LiquidGlassOrb(
+                    size: 36,
+                    tooltip: 'Close Inspector',
+                    onTap: widget.onCloseInspector,
+                    child: Icon(Icons.close_rounded, size: 16, color: p.textSecondary),
+                  ),
+                ],
               ],
-              onSelect: _handleTabTap,
-              height: widget.compact ? 40 : 44,
+            ),
+          ),
+          // L7: Hairline divider + subtle shadow below tab row so scrolled content separates cleanly
+          Container(
+            height: 1,
+            decoration: BoxDecoration(
+              color: p.hairlineDivider,
+              boxShadow: [
+                BoxShadow(
+                  color: p.scrollShadow,
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
           ),
         ],
@@ -102,7 +133,7 @@ class _GlassControlDockState extends State<GlassControlDock> {
             switchOutCurve: Curves.easeIn,
             child: KeyedSubtree(
               key: ValueKey<int>(safeTab),
-              child: _buildSelectedTab(safeTab, boat, mission),
+              child: _buildSelectedTab(safeTab, boat, mission, p),
             ),
           ),
         ),
@@ -110,24 +141,29 @@ class _GlassControlDockState extends State<GlassControlDock> {
     );
   }
 
-  Widget _buildSelectedTab(int index, BoatProvider boat, MissionProvider mission) {
+  Widget _buildSelectedTab(
+    int index,
+    BoatProvider boat,
+    MissionProvider mission,
+    RivSweepPalette p,
+  ) {
     switch (index) {
       case 0:
-        return _buildDriveTab(boat, mission);
+        return _buildDriveTab(boat, mission, p);
       case 1:
-        return _buildMissionTab(boat, mission);
+        return _buildMissionTab(boat, mission, p);
       case 2:
-        return _buildLogsTab(boat, mission);
+        return _buildLogsTab(boat, mission, p);
       case 3:
       default:
-        return _buildFirmwareLauncherTab(boat);
+        return _buildFirmwareLauncherTab();
     }
   }
 
   // ====================================================================
-  // TAB 1: DRIVE (Fail-safe Gated Manual Piloting & Hardware — Part A)
+  // TAB 0: DRIVE (D1-D9, A1-A5)
   // ====================================================================
-  Widget _buildDriveTab(BoatProvider boat, MissionProvider mission) {
+  Widget _buildDriveTab(BoatProvider boat, MissionProvider mission, RivSweepPalette p) {
     final isAnchorActive = boat.telemetry.mode == 'ANCHOR';
     final conveyorState = boat.telemetry.conveyor;
     final int conveyorIdx = conveyorState == -1 ? 0 : (conveyorState == 0 ? 1 : 2);
@@ -137,46 +173,51 @@ class _GlassControlDockState extends State<GlassControlDock> {
     final bool armedAndLive = liveControls && boat.isArmed;
     final headingSol = boat.evaluateHeadingForBearing(0.0);
 
+    // D3: Stop conveyor uses neutral styling; Running forward/reverse uses green
+    final Color conveyorActiveColor = (liveControls && conveyorState != 0) ? p.safeGreen : p.neutralGrey;
+
     return ListView(
       controller: widget.scrollController,
       padding: EdgeInsets.fromLTRB(
         widget.compact ? 10 : 12,
-        6,
+        10,
         widget.compact ? 10 : 12,
-        14,
+        18,
       ),
       children: [
-        // Live Boat Compass & ARM/DISARM Side-by-Side Row (Parts A2, D3, D4, D9)
+        // D6 (single-line offline Compass) + D9 (neutral DISARMED / green ARMED top card)
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Left Card: Boat Compass & Speed
+              // Compass Card
               Expanded(
-                flex: 11,
+                flex: 12,
                 child: LiquidGlassLens(
                   variant: LiquidGlassVariant.recessedWell,
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 10),
                   borderRadius: BorderRadius.circular(16),
-                  accentColor: (boat.hasLiveFeed && headingSol.isAvailable)
+                  accentColor: (liveControls && headingSol.isAvailable)
                       ? headingSol.stickColor
-                      : LiquidGlassTheme.textMuted,
+                      : p.neutralGrey,
                   child: Row(
                     children: [
                       SizedBox(
-                        width: 34,
-                        height: 34,
+                        width: 30,
+                        height: 30,
                         child: CustomPaint(
                           painter: _DriveCompassDialPainter(
                             headingDeg: headingSol.trueHeadingDeg,
-                            needleColor: (boat.hasLiveFeed && headingSol.isAvailable)
+                            needleColor: (liveControls && headingSol.isAvailable)
                                 ? headingSol.stickColor
-                                : LiquidGlassTheme.textMuted,
-                            isLive: boat.hasLiveFeed && headingSol.isAvailable,
+                                : p.neutralGreyText,
+                            northTickColor: p.faultRed,
+                            ringColor: p.rimLightEdge,
+                            isLive: liveControls && headingSol.isAvailable,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -184,58 +225,50 @@ class _GlassControlDockState extends State<GlassControlDock> {
                           children: [
                             Row(
                               children: [
-                                const Flexible(
+                                Expanded(
                                   child: Text(
                                     'COMPASS',
-                                    style: LiquidGlassTheme.sectionHeader,
+                                    style: p.sectionLabel,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                  decoration: BoxDecoration(
-                                    color: ((boat.hasLiveFeed && headingSol.isAvailable)
-                                            ? headingSol.stickColor
-                                            : LiquidGlassTheme.textMuted)
-                                        .withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(5),
-                                  ),
-                                  child: Text(
-                                    boat.hasLiveFeed ? headingSol.activeSource : 'OFFLINE',
-                                    style: TextStyle(
-                                      color: (boat.hasLiveFeed && headingSol.isAvailable)
-                                          ? headingSol.stickColor
-                                          : LiquidGlassTheme.textMuted,
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w800,
+                                if (liveControls)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: p.infoBlueFill,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      headingSol.activeSource,
+                                      style: p.pill.copyWith(color: p.infoBlueText, fontSize: 12),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 4),
+                            // D6: "—" for heading and single status line "Compass offline"
                             Text(
-                              boat.hasLiveFeed ? headingSol.cardinalText : 'No data',
-                              style: LiquidGlassTheme.telemetryReadout.copyWith(
-                                fontSize: 12.5,
-                                color: (boat.hasLiveFeed && headingSol.isAvailable)
-                                    ? Colors.white
-                                    : LiquidGlassTheme.textMuted,
+                              liveControls
+                                  ? (headingSol.isAvailable ? headingSol.cardinalText : '—')
+                                  : '—',
+                              style: p.telemetryValue.copyWith(
+                                color: (liveControls && headingSol.isAvailable)
+                                    ? p.textPrimary
+                                    : p.neutralGreyText,
                               ),
+                              textAlign: TextAlign.left,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            const SizedBox(height: 2),
                             Text(
-                              boat.hasLiveFeed
+                              liveControls
                                   ? (boat.telemetry.gpsOk
                                       ? '${boat.telemetry.speed.toStringAsFixed(2)} m/s'
-                                      : 'No GPS')
-                                  : 'No data',
-                              style: LiquidGlassTheme.telemetryReadout.copyWith(
-                                fontSize: 10.5,
-                                color: (boat.hasLiveFeed && boat.telemetry.gpsOk)
-                                    ? LiquidGlassTheme.accentCyanNav
-                                    : LiquidGlassTheme.textMuted,
+                                      : 'Speed unavailable')
+                                  : 'Compass offline',
+                              style: p.secondary.copyWith(
+                                color: liveControls ? p.textSecondary : p.neutralGreyText,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -248,16 +281,14 @@ class _GlassControlDockState extends State<GlassControlDock> {
               ),
               const SizedBox(width: 8),
 
-              // Right Card: Compact Propulsion ARM / DISARM Gate (Parts A1, A2, A3)
+              // D9: ARM / DISARM card at top of Drive panel (Neutral for Disarmed, Green for Armed)
               Expanded(
-                flex: 10,
+                flex: 9,
                 child: LiquidGlassLens(
                   variant: LiquidGlassVariant.recessedWell,
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                   borderRadius: BorderRadius.circular(16),
-                  accentColor: !liveControls
-                      ? LiquidGlassTheme.accentCoralDanger
-                      : (armedAndLive ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentAmberWarn),
+                  accentColor: armedAndLive ? p.safeGreen : p.neutralGrey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -266,39 +297,28 @@ class _GlassControlDockState extends State<GlassControlDock> {
                         children: [
                           Icon(
                             armedAndLive ? Icons.verified_user_rounded : Icons.lock_outline_rounded,
-                            size: 13,
-                            color: armedAndLive
-                                ? LiquidGlassTheme.accentRiverOlive
-                                : (liveControls ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentCoralDanger),
+                            size: 16,
+                            color: armedAndLive ? p.safeGreenText : p.neutralGreyText,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              armedAndLive ? 'ARMED' : 'DISARMED',
-                              style: TextStyle(
-                                color: armedAndLive
-                                    ? LiquidGlassTheme.accentRiverOlive
-                                    : (liveControls ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentCoralDanger),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w900,
+                              armedAndLive ? 'Armed' : 'Disarmed',
+                              style: p.pill.copyWith(
+                                color: armedAndLive ? p.safeGreenText : p.neutralGreyText,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       LiquidGlassButton(
-                        height: 31,
+                        height: 44,
                         borderRadius: BorderRadius.circular(10),
                         isDisabled: !liveControls,
-                        borderColor: armedAndLive
-                            ? LiquidGlassTheme.accentCoralDanger
-                            : LiquidGlassTheme.accentRiverOlive,
-                        backgroundColor: (armedAndLive
-                                ? LiquidGlassTheme.accentCoralDanger
-                                : LiquidGlassTheme.accentRiverOlive)
-                            .withOpacity(0.22),
+                        borderColor: armedAndLive ? p.faultRed : p.safeGreen,
+                        backgroundColor: armedAndLive ? p.faultRedFill : p.safeGreenFill,
                         tooltip: !liveControls
                             ? disabledReason
                             : (armedAndLive
@@ -312,11 +332,12 @@ class _GlassControlDockState extends State<GlassControlDock> {
                                 } else {
                                   boat.arm();
                                 }
-                                _refreshDbCount();
+                                _refreshLogs();
                               },
                         child: Text(
-                          armedAndLive ? 'DISARM' : 'ARM MOTORS',
-                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900),
+                          armedAndLive ? 'Disarm' : 'Arm motors',
+                          style: p.button,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -326,35 +347,36 @@ class _GlassControlDockState extends State<GlassControlDock> {
             ],
           ),
         ),
+
         if (boat.deadmanWarning != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: LiquidGlassTheme.accentCoralDanger.withOpacity(0.22),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: LiquidGlassTheme.accentCoralDanger),
+              color: p.faultRedFill,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.faultRed),
             ),
             child: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, size: 14, color: LiquidGlassTheme.accentCoralDanger),
-                const SizedBox(width: 6),
+                Icon(Icons.warning_amber_rounded, size: 16, color: p.faultRedText),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     boat.deadmanWarning!,
-                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                    style: p.secondary.copyWith(color: p.textPrimary),
                   ),
                 ),
               ],
             ),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // GROUP 1: Propulsion & Steering
+        // GROUP 1: Propulsion & Steering (D1, D2, D5, D7)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           borderRadius: BorderRadius.circular(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,10 +384,10 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'PROPULSION & STEERING',
-                      style: LiquidGlassTheme.sectionHeader,
+                      style: p.sectionLabel,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -373,68 +395,64 @@ class _GlassControlDockState extends State<GlassControlDock> {
                     const SizedBox(width: 6),
                     Text(
                       disabledReason,
-                      style: const TextStyle(
-                        color: LiquidGlassTheme.accentCoralDanger,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: p.secondary.copyWith(color: p.neutralGreyText),
                     ),
                   ],
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Center(
                 child: LiquidGlassJoystick(
                   size: 136,
                   isDisabled: !armedAndLive,
-                  disabledReason: !liveControls ? disabledReason : 'Tap ARM MOTORS',
+                  disabledReason: !liveControls ? disabledReason : 'Arm motors first',
                   onDirectionChanged: (x, y) => boat.sendManualDrive(x, y),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
-              // Live Motor PWM Bars
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'MOTOR PWM OUTPUT',
-                      style: LiquidGlassTheme.sectionHeader,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Text(
-                    liveControls ? 'L: ${boat.leftMotorPwm} | R: ${boat.rightMotorPwm}' : 'No data',
-                    style: LiquidGlassTheme.telemetryReadout.copyWith(
-                      color: liveControls ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              _buildPwmBar('L', liveControls ? boat.leftMotorPwm : 0),
-              const SizedBox(height: 5),
-              _buildPwmBar('R', liveControls ? boat.rightMotorPwm : 0),
-              const SizedBox(height: 8),
-
-              // Max Speed Limiter Slider (Part A1, G1)
+              // D2: Motor PWM Output — "—" when not connected
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Text(
-                      liveControls ? 'MAX SPEED LIMITER' : 'MAX SPEED LIMITER ($disabledReason)',
-                      style: LiquidGlassTheme.sectionHeader,
+                      'MOTOR PWM OUTPUT',
+                      style: p.sectionLabel,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Text(
-                    '${(boat.speedLimit * 100).round()}%',
-                    style: LiquidGlassTheme.telemetryReadout.copyWith(
-                      color: liveControls ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                      fontSize: 11.5,
+                    liveControls
+                        ? 'L ${boat.leftMotorPwm}  |  R ${boat.rightMotorPwm}'
+                        : '—',
+                    style: p.telemetryValue.copyWith(
+                      color: liveControls ? p.textPrimary : p.neutralGreyText,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _buildPwmBar(p, 'L', liveControls ? boat.leftMotorPwm : null),
+              const SizedBox(height: 6),
+              _buildPwmBar(p, 'R', liveControls ? boat.rightMotorPwm : null),
+              const SizedBox(height: 12),
+
+              // D1 & T0.5: Max Speed Limiter
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      liveControls ? 'MAX SPEED LIMITER' : 'MAX SPEED LIMITER • $disabledReason',
+                      style: p.sectionLabel,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    liveControls ? '${(boat.speedLimit * 100).round()}%' : '—',
+                    style: p.telemetryValue.copyWith(
+                      color: liveControls ? p.textPrimary : p.neutralGreyText,
                     ),
                   ),
                 ],
@@ -445,44 +463,42 @@ class _GlassControlDockState extends State<GlassControlDock> {
                 max: 1.00,
                 divisions: 6,
                 isDisabled: !liveControls,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: liveControls ? (val) => boat.setSpeedLimit(val) : null,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
 
-              // Motor Trim Balance Slider + Reset (Part A1, G1)
+              // D1, D2 & T0.5: Motor Trim Balance
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      liveControls ? 'MOTOR TRIM BALANCE' : 'MOTOR TRIM ($disabledReason)',
-                      style: LiquidGlassTheme.sectionHeader,
+                      liveControls ? 'MOTOR TRIM' : 'MOTOR TRIM • $disabledReason',
+                      style: p.sectionLabel,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Text(
-                    boat.trimBalance > 0
-                        ? '+${(boat.trimBalance * 100).round()}% R'
-                        : (boat.trimBalance < 0
-                            ? '${(boat.trimBalance * 100).round()}% L'
-                            : 'CENTER'),
-                    style: LiquidGlassTheme.telemetryReadout.copyWith(
-                      color: liveControls ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                      fontSize: 11,
+                    !liveControls
+                        ? '—'
+                        : (boat.trimBalance > 0
+                            ? '+${(boat.trimBalance * 100).round()}% R'
+                            : (boat.trimBalance < 0
+                                ? '${(boat.trimBalance * 100).round()}% L'
+                                : 'Center')),
+                    style: p.telemetryValue.copyWith(
+                      color: liveControls ? p.textPrimary : p.neutralGreyText,
                     ),
                   ),
                   const SizedBox(width: 8),
                   LiquidGlassButton(
+                    height: 36,
                     isDisabled: !liveControls,
                     tooltip: liveControls ? 'Reset motor trim to center' : disabledReason,
                     onTap: liveControls ? () => boat.resetTrim() : null,
                     borderRadius: BorderRadius.circular(8),
-                    borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.55),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    child: const Text(
-                      'RESET',
-                      style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentRiverOlive),
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    child: Text('Reset', style: p.pill.copyWith(color: p.infoBlueText)),
                   ),
                 ],
               ),
@@ -492,18 +508,18 @@ class _GlassControlDockState extends State<GlassControlDock> {
                 max: 0.20,
                 divisions: 20,
                 isDisabled: !liveControls,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: liveControls ? (val) => boat.setTrimBalance(val) : null,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // GROUP 2: Cleaning & Deck Hardware (Parts A1, A6, E2, G1)
+        // GROUP 2: Cleaning & Deck Hardware (D1, D3, D4, D5)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           borderRadius: BorderRadius.circular(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,22 +530,22 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   Expanded(
                     child: Text(
                       'CONVEYOR • Width ${mission.boatWidthMeters.toStringAsFixed(2)} m',
-                      style: LiquidGlassTheme.sectionHeader,
+                      style: p.sectionLabel,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   LiquidGlassButton(
+                    height: 36,
                     borderRadius: BorderRadius.circular(8),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.55),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     tooltip: 'Adjust RivSweep collection width',
                     onTap: () => _showBoatWidthDialog(context, mission),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.straighten, size: 11, color: LiquidGlassTheme.accentRiverOlive),
-                        SizedBox(width: 4),
-                        Text('WIDTH', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentRiverOlive)),
+                        Icon(Icons.straighten, size: 14, color: p.infoBlueText),
+                        const SizedBox(width: 5),
+                        Text('Width', style: p.pill.copyWith(color: p.infoBlueText)),
                       ],
                     ),
                   ),
@@ -537,39 +553,47 @@ class _GlassControlDockState extends State<GlassControlDock> {
               ),
               if (!liveControls) ...[
                 const SizedBox(height: 4),
-                Text(disabledReason, style: const TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontSize: 10)),
+                Text(disabledReason, style: p.secondary.copyWith(color: p.neutralGreyText)),
               ],
               const SizedBox(height: 8),
               LiquidGlassSegmentedControl(
-                selectedIndex: conveyorIdx,
-                items: const ['REVERSE', 'Stop conveyor', 'FORWARD'],
+                selectedIndex: liveControls ? conveyorIdx : 1,
+                items: const ['Reverse', 'Stop conveyor', 'Forward'],
                 icons: const [Icons.fast_rewind_rounded, Icons.stop_circle_outlined, Icons.play_arrow_rounded],
-                height: 40,
+                height: 44,
                 isDisabled: !liveControls,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: conveyorActiveColor,
                 onSelect: (idx) {
                   if (!liveControls) return;
                   boat.sendConveyor(idx == 0 ? -1 : (idx == 1 ? 0 : 1));
-                  _refreshDbCount();
+                  _refreshLogs();
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
 
-              const Text('HEADLIGHTS', style: LiquidGlassTheme.sectionHeader),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('HEADLIGHTS', style: p.sectionLabel),
+                  if (!liveControls)
+                    Text('Unknown', style: p.secondary.copyWith(color: p.neutralGreyText)),
+                ],
+              ),
               const SizedBox(height: 6),
+              // D4: When disconnected, show NO selection (-1)
               LiquidGlassSegmentedControl(
-                selectedIndex: headlightIdx,
-                items: const ['AUTO', 'ON', 'OFF'],
+                selectedIndex: liveControls ? headlightIdx : -1,
+                items: const ['Auto', 'On', 'Off'],
                 icons: const [Icons.auto_awesome, Icons.lightbulb_rounded, Icons.lightbulb_outline],
-                height: 36,
+                height: 40,
                 isDisabled: !liveControls,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onSelect: (idx) {
                   if (!liveControls) return;
                   boat.setHeadlights(['AUTO', 'ON', 'OFF'][idx]);
                 },
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
 
               LiquidGlassSwitchRow(
                 leadingIcon: Icons.eco_outlined,
@@ -579,18 +603,18 @@ class _GlassControlDockState extends State<GlassControlDock> {
                     : disabledReason,
                 value: boat.isEcoMode,
                 isDisabled: !liveControls,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: liveControls ? (_) => boat.toggleEcoMode() : null,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // GROUP 3: Station Keeping & Home (Parts A1, A5)
+        // GROUP 3: Station Keeping & Home (D5, D8, A5)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           borderRadius: BorderRadius.circular(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -598,169 +622,142 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'STATION KEEPING & HOME',
-                      style: LiquidGlassTheme.sectionHeader,
+                      'STATION KEEPING',
+                      style: p.sectionLabel,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (!liveControls) ...[
-                    const SizedBox(width: 6),
+                  if (!liveControls)
                     Text(
                       disabledReason,
-                      style: const TextStyle(
-                        color: LiquidGlassTheme.accentCoralDanger,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: p.secondary.copyWith(color: p.neutralGreyText),
                     ),
-                  ],
                 ],
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: isAnchorActive
-                        ? LiquidGlassHoldButton(
-                            height: 44,
-                            borderRadius: BorderRadius.circular(12),
-                            accentColor: LiquidGlassTheme.accentAmberWarn,
-                            isDisabled: !liveControls,
-                            tooltip: liveControls ? 'Hold 1.5s to release anchor' : disabledReason,
-                            onConfirmed: liveControls
-                                ? () {
-                                    boat.toggleAnchor();
-                                    _refreshDbCount();
-                                  }
-                                : null,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.anchor, size: 15, color: LiquidGlassTheme.accentAmberWarn),
-                                SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    'HOLD: RELEASE ANCHOR',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : LiquidGlassButton(
-                            height: 44,
-                            borderRadius: BorderRadius.circular(12),
-                            isDisabled: !liveControls,
-                            activeColor: LiquidGlassTheme.accentRiverOlive,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            tooltip: liveControls ? 'Hold position at current coordinates' : disabledReason,
-                            onTap: liveControls
-                                ? () {
-                                    boat.toggleAnchor();
-                                    _refreshDbCount();
-                                  }
-                                : null,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.anchor_outlined, size: 16, color: Colors.white),
-                                SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    'ANCHOR HOLD',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+              const SizedBox(height: 10),
+
+              // D8: Consistent "Anchor" / Hold-to-confirm "Release anchor"
+              if (isAnchorActive)
+                LiquidGlassHoldButton(
+                  height: 48,
+                  borderRadius: BorderRadius.circular(12),
+                  accentColor: p.warnAmber,
+                  isDisabled: !liveControls,
+                  tooltip: liveControls ? 'Hold 1.5s to release anchor' : disabledReason,
+                  onConfirmed: liveControls
+                      ? () {
+                          boat.toggleAnchor();
+                          _refreshLogs();
+                        }
+                      : null,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.anchor, size: 18, color: p.warnAmberText),
+                      const SizedBox(width: 8),
+                      Text('Release anchor', style: p.button),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: LiquidGlassButton(
-                      height: 44,
-                      borderRadius: BorderRadius.circular(12),
-                      borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.55),
-                      isDisabled: !liveControls,
-                      tooltip: liveControls ? 'Set Home dock to RivSweep position' : disabledReason,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      onTap: liveControls
-                          ? () {
-                              final current = LatLng(boat.telemetry.lat, boat.telemetry.lng);
-                              boat.setHome(current);
-                              _refreshDbCount();
-                              LiquidGlassToast.show(
-                                context,
-                                'Home dock set to RivSweep coordinates.',
-                                icon: Icons.home_work_rounded,
-                                accentColor: LiquidGlassTheme.accentRiverOlive,
-                              );
-                            }
-                          : null,
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.home_work_outlined, size: 16, color: LiquidGlassTheme.accentCyanNav),
-                          SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              'SET HOME BOAT',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                )
+              else
+                LiquidGlassHoldButton(
+                  height: 48,
+                  borderRadius: BorderRadius.circular(12),
+                  accentColor: p.safeGreen,
+                  isDisabled: !liveControls,
+                  tooltip: liveControls ? 'Hold 1.5s to engage anchor hold' : disabledReason,
+                  onConfirmed: liveControls
+                      ? () {
+                          boat.toggleAnchor();
+                          _refreshLogs();
+                        }
+                      : null,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.anchor_outlined, size: 18, color: p.textPrimary),
+                      const SizedBox(width: 8),
+                      Text('Anchor', style: p.button),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              LiquidGlassButton(
-                width: double.infinity,
-                height: 42,
-                borderRadius: BorderRadius.circular(12),
-                borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.45),
+                ),
+
+              const SizedBox(height: 12),
+              // D8: Single merged "Set home" action with Boat position / Device GPS source choice + hold-to-confirm
+              Text('Set home source', style: p.secondary),
+              const SizedBox(height: 6),
+              LiquidGlassSegmentedControl(
+                selectedIndex: _homeSource == _HomeSource.boatGps ? 0 : 1,
+                items: const ['Boat position', 'Device GPS'],
+                icons: const [Icons.directions_boat_outlined, Icons.person_pin_circle_outlined],
+                height: 40,
                 isDisabled: !liveControls,
-                tooltip: liveControls ? 'Set Home dock to tablet/laptop GPS' : disabledReason,
-                onTap: liveControls
+                activeColor: p.infoBlue,
+                onSelect: (idx) {
+                  setState(() {
+                    _homeSource = idx == 0 ? _HomeSource.boatGps : _HomeSource.deviceGps;
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              LiquidGlassHoldButton(
+                height: 48,
+                borderRadius: BorderRadius.circular(12),
+                accentColor: p.infoBlue,
+                isDisabled: !liveControls,
+                tooltip: liveControls
+                    ? 'Hold 1.5s to set home from ${_homeSource == _HomeSource.boatGps ? "boat position" : "device GPS"}'
+                    : disabledReason,
+                onConfirmed: liveControls
                     ? () {
-                        final op = DeviceLocationService.instance.currentCoord;
-                        if (op != null) {
-                          boat.setHome(op);
-                          _refreshDbCount();
+                        if (_homeSource == _HomeSource.boatGps) {
+                          if (!boat.telemetry.hasValidGpsCoord) {
+                            LiquidGlassToast.show(
+                              context,
+                              'Boat GPS fix required to set home at boat position.',
+                              icon: Icons.gps_not_fixed_rounded,
+                              accentColor: p.warnAmber,
+                            );
+                            return;
+                          }
+                          boat.setHome(LatLng(boat.telemetry.lat, boat.telemetry.lng));
+                          _refreshLogs();
                           LiquidGlassToast.show(
                             context,
-                            'Home dock updated to your device GPS.',
-                            icon: Icons.person_pin_circle_rounded,
-                            accentColor: LiquidGlassTheme.accentRiverOlive,
+                            'Home set to RivSweep coordinates',
+                            icon: Icons.home_work_rounded,
+                            accentColor: p.safeGreen,
                           );
                         } else {
-                          LiquidGlassToast.show(
-                            context,
-                            'Device GPS not yet locked. Waiting for location fix...',
-                            icon: Icons.gps_not_fixed_rounded,
-                            accentColor: LiquidGlassTheme.accentAmberWarn,
-                          );
+                          final op = DeviceLocationService.instance.currentCoord;
+                          if (op != null) {
+                            boat.setHome(op);
+                            _refreshLogs();
+                            LiquidGlassToast.show(
+                              context,
+                              'Home set to device GPS',
+                              icon: Icons.person_pin_circle_rounded,
+                              accentColor: p.safeGreen,
+                            );
+                          } else {
+                            LiquidGlassToast.show(
+                              context,
+                              'Device GPS location unavailable',
+                              icon: Icons.gps_not_fixed_rounded,
+                              accentColor: p.warnAmber,
+                            );
+                          }
                         }
                       }
                     : null,
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.person_pin_circle_outlined, size: 16, color: LiquidGlassTheme.accentCyanNav),
-                    SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'SET HOME AT MY DEVICE (GPS)',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                      ),
-                    ),
+                    Icon(Icons.home_work_outlined, size: 18, color: p.infoBlueText),
+                    const SizedBox(width: 8),
+                    Text('Set home', style: p.button),
                   ],
                 ),
               ),
@@ -771,28 +768,31 @@ class _GlassControlDockState extends State<GlassControlDock> {
     );
   }
 
-  Widget _buildPwmBar(String side, int pwm) {
-    final double norm = (pwm.abs() / 255.0).clamp(0.0, 1.0);
-    final Color barColor =
-        pwm >= 0 ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCoralDanger;
+  Widget _buildPwmBar(RivSweepPalette p, String side, int? pwm) {
+    final double norm = pwm == null ? 0.0 : (pwm.abs() / 255.0).clamp(0.0, 1.0);
+    final Color barColor = pwm == null
+        ? p.disabledTrack
+        : (pwm >= 0 ? p.safeGreen : p.faultRed);
 
     return Row(
       children: [
         SizedBox(
-          width: 14,
-          child: Text(side, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: LiquidGlassTheme.textSecondary)),
+          width: 18,
+          child: Text(side, style: p.secondary),
         ),
         const SizedBox(width: 6),
         Expanded(
-          child: LiquidGlassProgressBar(value: norm, height: 6.5, activeColor: barColor),
+          child: LiquidGlassProgressBar(value: norm, height: 7, activeColor: barColor),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
         SizedBox(
-          width: 32,
+          width: 44,
           child: Text(
-            '$pwm',
+            pwm == null ? '—' : '$pwm',
             textAlign: TextAlign.right,
-            style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 10.5),
+            style: p.telemetryValue.copyWith(
+              color: pwm == null ? p.neutralGreyText : p.textPrimary,
+            ),
           ),
         ),
       ],
@@ -800,65 +800,83 @@ class _GlassControlDockState extends State<GlassControlDock> {
   }
 
   // ====================================================================
-  // TAB 2: MISSION (4 Collapsible Sections: Setup, Safety, Zones, Overlays — Part G4)
+  // TAB 1: MISSION (S1-S7, Fixed 4 Collapsible Sections: Setup, Safety, Zones, Overlays)
   // ====================================================================
-  Widget _buildMissionTab(BoatProvider boat, MissionProvider mission) {
+  Widget _buildMissionTab(BoatProvider boat, MissionProvider mission, RivSweepPalette p) {
     final bool isTapActive = mission.interactionMode == MapInteractionMode.tapToNavigate;
     final bool isGridDrawing = mission.interactionMode == MapInteractionMode.drawGridPolygon;
     final bool isGeofenceDrawing = mission.interactionMode == MapInteractionMode.drawGeofencePolygon;
     final bool canLaunch = mission.canLaunchSweep(boat);
     final String? routeTestReason = boat.routeTestDisabledReason;
+    final String disabledReason = boat.controlDisabledReason ?? 'Not connected';
+
+    // S1 Return-home status badge state
+    final int routePts = mission.computedReverseRoute.length;
+    final RivSemanticTone rthTone;
+    final String rthLabel;
+    if (!boat.hasLiveFeed) {
+      rthTone = RivSemanticTone.neutralGrey;
+      rthLabel = 'Connect to check';
+    } else if (routePts == 0) {
+      rthTone = RivSemanticTone.warnAmber;
+      rthLabel = 'Not ready: no route points';
+    } else {
+      rthTone = RivSemanticTone.safeGreen;
+      rthLabel = 'Return home ready · $routePts pts';
+    }
 
     return ListView(
       controller: widget.scrollController,
       padding: EdgeInsets.fromLTRB(
         widget.compact ? 10 : 12,
-        8,
+        10,
         widget.compact ? 10 : 12,
         24,
       ),
       children: [
-        // 1. Collapsible SETUP Section
+        // 1. Collapsible SETUP Section (S2, S3, S5)
         _collapsibleSection(
+          p: p,
           title: 'SETUP',
+          subtitle: !boat.hasLiveFeed ? 'Configure before connecting' : null,
           icon: Icons.tune_rounded,
           expanded: _setupExpanded,
           onToggle: () => setState(() => _setupExpanded = !_setupExpanded),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Tooltip(
-                message: 'Autonomous deterministic waypoint steering',
-                child: LiquidGlassSwitchRow(
-                  leadingIcon: Icons.touch_app_outlined,
-                  title: 'Tap-to-Navigate',
-                  subtitle: 'Tap the river map to set a target',
-                  value: isTapActive,
-                  isDisabled: !boat.areDriveControlsEnabled,
-                  activeColor: LiquidGlassTheme.accentRiverOlive,
-                  onChanged: boat.areDriveControlsEnabled
-                      ? (val) => mission.setInteractionMode(
-                            val ? MapInteractionMode.tapToNavigate : MapInteractionMode.none,
-                          )
-                      : null,
-                ),
+              // S5: Disable Tap-to-Navigate toggle itself with explicit reason
+              LiquidGlassSwitchRow(
+                leadingIcon: Icons.touch_app_outlined,
+                title: 'Tap-to-Navigate',
+                subtitle: boat.areDriveControlsEnabled
+                    ? 'Tap the river map to set a target'
+                    : disabledReason,
+                value: boat.areDriveControlsEnabled && isTapActive,
+                isDisabled: !boat.areDriveControlsEnabled,
+                activeColor: p.safeGreen,
+                onChanged: boat.areDriveControlsEnabled
+                    ? (val) => mission.setInteractionMode(
+                          val ? MapInteractionMode.tapToNavigate : MapInteractionMode.none,
+                        )
+                    : null,
               ),
               if (mission.tapWaypoint != null) ...[
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.06),
+                    color: p.neutralGreyFill,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.location_on, size: 15, color: LiquidGlassTheme.accentCyanNav),
+                      Icon(Icons.location_on, size: 16, color: p.infoBlueText),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'TARGET: ${mission.tapWaypoint!.latitude.toStringAsFixed(5)}, ${mission.tapWaypoint!.longitude.toStringAsFixed(5)}',
-                          style: LiquidGlassTheme.telemetryReadout.copyWith(color: LiquidGlassTheme.accentCyanNav, fontSize: 10.5),
+                          'Target: ${mission.tapWaypoint!.latitude.toStringAsFixed(5)}, ${mission.tapWaypoint!.longitude.toStringAsFixed(5)}',
+                          style: p.technical.copyWith(color: p.infoBlueText),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -868,125 +886,141 @@ class _GlassControlDockState extends State<GlassControlDock> {
                 const SizedBox(height: 8),
                 LiquidGlassButton(
                   width: double.infinity,
-                  height: 40,
+                  height: 44,
                   borderRadius: BorderRadius.circular(12),
-                  borderColor: LiquidGlassTheme.accentCoralDanger,
+                  borderColor: p.faultRed,
+                  backgroundColor: p.faultRedFill,
                   onTap: () => mission.clearTapWaypoint(),
-                  child: const Center(
-                    child: Text(
-                      'CANCEL WAYPOINT',
-                      style: TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontWeight: FontWeight.bold, fontSize: 11.5),
-                    ),
-                  ),
+                  child: Text('Cancel waypoint', style: p.button.copyWith(color: p.faultRedText)),
                 ),
               ],
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
+
+              // S2: Swath width row with tappable field + separate Pattern selector
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
-                    child: Row(
-                      children: [
-                        Icon(Icons.cleaning_services_outlined, color: LiquidGlassTheme.accentRiverOlive, size: 16),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text('COVERAGE PATTERN', style: LiquidGlassTheme.cardTitle, overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                    ),
+                  Expanded(
+                    child: Text('Swath width', style: p.body.copyWith(fontWeight: FontWeight.w500)),
                   ),
                   LiquidGlassButton(
+                    height: 36,
                     borderRadius: BorderRadius.circular(8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.55),
-                    tooltip: 'Set collection swath width (Width ${mission.boatWidthMeters.toStringAsFixed(2)} m)',
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    borderColor: p.infoBlue.withOpacity(0.6),
+                    tooltip: 'Set RivSweep collection swath width',
                     onTap: () => _showBoatWidthDialog(context, mission),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           'Width ${mission.boatWidthMeters.toStringAsFixed(2)} m',
-                          style: LiquidGlassTheme.sectionHeader.copyWith(fontSize: 9.5, color: LiquidGlassTheme.accentRiverOlive),
+                          style: p.pill.copyWith(color: p.infoBlueText),
                         ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.edit, size: 10, color: LiquidGlassTheme.accentRiverOlive),
+                        const SizedBox(width: 5),
+                        Icon(Icons.edit, size: 13, color: p.infoBlueText),
                       ],
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              Text('Pattern', style: p.secondary),
+              const SizedBox(height: 6),
+              LiquidGlassSegmentedControl(
+                selectedIndex: mission.coveragePattern == CoveragePatternMode.boustrophedon ? 0 : 1,
+                items: const ['Serpentine', 'Perimeter'],
+                icons: const [Icons.view_stream_rounded, Icons.crop_square_rounded],
+                height: 40,
+                activeColor: p.infoBlue,
+                onSelect: (idx) {
+                  mission.setCoveragePattern(
+                    idx == 0 ? CoveragePatternMode.boustrophedon : CoveragePatternMode.perimeter,
+                  );
+                },
+              ),
+
               if (mission.lawnmowerWaypoints.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 LiquidGlassProgressBar(
                   value: (mission.currentWaypointIndex / mission.lawnmowerWaypoints.length).clamp(0.0, 1.0),
-                  height: 6,
-                  activeColor: LiquidGlassTheme.accentRiverOlive,
+                  height: 7,
+                  activeColor: p.safeGreen,
                 ),
                 const SizedBox(height: 6),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('WP ${mission.currentWaypointIndex + 1} / ${mission.lawnmowerWaypoints.length}', style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 11)),
+                    Text(
+                      'WP ${mission.currentWaypointIndex + 1} / ${mission.lawnmowerWaypoints.length}',
+                      style: p.telemetryValue,
+                    ),
                     Text(
                       mission.missionStatus == MissionStatus.running
-                          ? 'RUNNING'
-                          : (mission.missionStatus == MissionStatus.paused ? 'PAUSED' : 'READY'),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+                          ? 'Running'
+                          : (mission.missionStatus == MissionStatus.paused ? 'Paused' : 'Ready'),
+                      style: p.pill.copyWith(
                         color: mission.missionStatus == MissionStatus.running
-                            ? LiquidGlassTheme.accentRiverOlive
-                            : LiquidGlassTheme.accentAmberWarn,
+                            ? p.safeGreenText
+                            : p.warnAmberText,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (mission.missionStatus == MissionStatus.idle || mission.missionStatus == MissionStatus.completed)
+                if (mission.missionStatus == MissionStatus.idle || mission.missionStatus == MissionStatus.completed) ...[
                   LiquidGlassButton(
                     width: double.infinity,
-                    height: 44,
+                    height: 48,
                     borderRadius: BorderRadius.circular(12),
-                    backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.22),
-                    borderColor: LiquidGlassTheme.accentRiverOlive,
+                    backgroundColor: p.safeGreenFill,
+                    borderColor: p.safeGreen,
                     isDisabled: !canLaunch,
-                    tooltip: canLaunch ? 'Launch automated coverage pattern' : boat.preLaunchSummaryText,
+                    tooltip: canLaunch ? 'Start coverage mission' : boat.preLaunchSummaryText,
                     onTap: canLaunch
                         ? () {
                             HapticFeedback.mediumImpact();
                             mission.startMission(boat);
-                            _refreshDbCount();
+                            _refreshLogs();
                           }
                         : null,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.play_arrow_rounded, color: canLaunch ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted, size: 18),
-                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.play_arrow_rounded,
+                          color: canLaunch ? p.safeGreenText : p.neutralGreyText,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            canLaunch ? 'START COVERAGE' : 'LAUNCH BLOCKED (${boat.failingPreLaunchChecks.length} CHECKS)',
-                            style: TextStyle(
-                              color: canLaunch ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textMuted,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11.5,
-                            ),
+                            'Start coverage',
+                            style: p.button,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
                     ),
-                  )
-                else
+                  ),
+                  if (!canLaunch) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      !boat.hasLiveFeed ? 'Connect to check readiness' : boat.preLaunchSummaryText,
+                      style: p.secondary,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ] else
                   Row(
                     children: [
                       Expanded(
                         child: LiquidGlassButton(
-                          height: 44,
+                          height: 48,
                           borderRadius: BorderRadius.circular(12),
                           borderColor: mission.missionStatus == MissionStatus.running
-                              ? LiquidGlassTheme.accentAmberWarn
-                              : LiquidGlassTheme.accentRiverOlive,
+                              ? p.warnAmber
+                              : p.safeGreen,
                           onTap: () {
                             if (mission.missionStatus == MissionStatus.running) {
                               mission.pauseMission(boat);
@@ -998,19 +1032,18 @@ class _GlassControlDockState extends State<GlassControlDock> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                mission.missionStatus == MissionStatus.running ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                size: 17,
+                                mission.missionStatus == MissionStatus.running
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 18,
                                 color: mission.missionStatus == MissionStatus.running
-                                    ? LiquidGlassTheme.accentAmberWarn
-                                    : LiquidGlassTheme.accentRiverOlive,
+                                    ? p.warnAmberText
+                                    : p.safeGreenText,
                               ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  mission.missionStatus == MissionStatus.running ? 'PAUSE' : 'RESUME',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5),
-                                ),
+                              const SizedBox(width: 6),
+                              Text(
+                                mission.missionStatus == MissionStatus.running ? 'Pause' : 'Resume',
+                                style: p.button,
                               ),
                             ],
                           ),
@@ -1018,15 +1051,13 @@ class _GlassControlDockState extends State<GlassControlDock> {
                       ),
                       const SizedBox(width: 8),
                       LiquidGlassButton(
-                        width: 88,
-                        height: 44,
+                        width: 96,
+                        height: 48,
                         borderRadius: BorderRadius.circular(12),
-                        backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.2),
-                        borderColor: LiquidGlassTheme.accentCoralDanger,
+                        backgroundColor: p.faultRedFill,
+                        borderColor: p.faultRed,
                         onTap: () => mission.cancelMission(boat),
-                        child: const Center(
-                          child: Text('ABORT', style: TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontWeight: FontWeight.bold, fontSize: 11.5)),
-                        ),
+                        child: Text('Abort', style: p.button.copyWith(color: p.faultRedText)),
                       ),
                     ],
                   ),
@@ -1034,10 +1065,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // 2. Collapsible SAFETY Section (Parts A7, E3, G1)
+        // 2. Collapsible SAFETY Section (S1, S7)
         _collapsibleSection(
+          p: p,
           title: 'SAFETY',
           icon: Icons.security_rounded,
           expanded: _safetyExpanded,
@@ -1046,95 +1078,98 @@ class _GlassControlDockState extends State<GlassControlDock> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Tooltip(
-                message: 'Guards safe boundary using polygon ray-casting and auto Return-Home',
+                message: 'Guards boundary using polygon check and auto return-home',
                 child: LiquidGlassSwitchRow(
                   leadingIcon: Icons.security_rounded,
                   title: 'Virtual Geofence',
-                  subtitle: 'Auto Return-Home boundary guard',
+                  subtitle: 'Auto return-home boundary guard',
                   value: mission.geofenceArmed,
-                  activeColor: LiquidGlassTheme.accentRiverOlive,
+                  activeColor: p.safeGreen,
                   onChanged: (val) => mission.toggleGeofenceArmed(val),
                 ),
               ),
               const SizedBox(height: 8),
-              Tooltip(
-                message: 'Technical status: ${mission.rthSyncStatus}',
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.sync, size: 14, color: LiquidGlassTheme.accentRiverOlive),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Return-home ready • ${mission.computedReverseRoute.length} pts',
-                          style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 10.5, color: LiquidGlassTheme.accentRiverOlive),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+              // S1 Return-home readiness indicator
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: p.fillFor(rthTone),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.accentFor(rthTone).withOpacity(0.55)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.sync_rounded, size: 16, color: p.onFillTextFor(rthTone)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        rthLabel,
+                        style: p.secondary.copyWith(color: p.onFillTextFor(rthTone)),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      LiquidGlassOrb(
-                        size: 28,
-                        tooltip: 'Force Return-Home route sync to RivSweep',
-                        accentColor: LiquidGlassTheme.accentCyanNav,
-                        onTap: boat.hasLiveFeed
-                            ? () {
-                                mission.forceSyncRthRoute(boat);
-                                LiquidGlassToast.show(context, 'Return-Home river route synced to RivSweep.');
-                              }
-                            : null,
-                        child: const Icon(Icons.cloud_upload_outlined, size: 14, color: LiquidGlassTheme.accentCyanNav),
+                    ),
+                    LiquidGlassOrb(
+                      size: 36,
+                      isDisabled: !boat.hasLiveFeed,
+                      tooltip: boat.hasLiveFeed
+                          ? 'Sync return-home route to RivSweep'
+                          : 'Connect to sync return-home route',
+                      onTap: boat.hasLiveFeed
+                          ? () {
+                              mission.forceSyncRthRoute(boat);
+                              LiquidGlassToast.show(context, 'Return-home route synced');
+                            }
+                          : null,
+                      child: Icon(
+                        Icons.cloud_upload_outlined,
+                        size: 16,
+                        color: boat.hasLiveFeed ? p.infoBlueText : p.neutralGreyText,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 10),
-              // Route Tester separated & clearly labeled Simulation-Only, gated (Part A7)
+              // S7: Simulation tool card gated when not connected and disarmed
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: LiquidGlassTheme.accentAmberWarn.withOpacity(0.08),
+                  color: p.neutralGreyFill,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: LiquidGlassTheme.accentAmberWarn.withOpacity(0.45)),
+                  border: Border.all(color: p.rimLightEdge),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'SIMULATION TOOL • Connected & Disarmed Only',
-                      style: TextStyle(color: LiquidGlassTheme.accentAmberWarn, fontSize: 9.5, fontWeight: FontWeight.w800),
+                      style: p.sectionLabel,
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     LiquidGlassButton(
                       width: double.infinity,
-                      height: 42,
+                      height: 44,
                       borderRadius: BorderRadius.circular(10),
-                      borderColor: LiquidGlassTheme.accentAmberWarn,
+                      borderColor: routeTestReason == null ? p.warnAmber : p.rimLightEdge,
                       isDisabled: routeTestReason != null,
-                      tooltip: routeTestReason ?? 'Test Return-Home river routing while stationary and disarmed',
+                      tooltip: routeTestReason ?? 'Test Return-home route while disarmed',
                       onTap: routeTestReason == null ? () => RthRouteTestPage.open(context) : null,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.alt_route_rounded,
-                            size: 16,
-                            color: routeTestReason == null ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.textMuted,
+                            size: 18,
+                            color: routeTestReason == null ? p.warnAmberText : p.neutralGreyText,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              routeTestReason == null ? 'TEST RTH ROUTE' : 'TEST RTH ROUTE ($routeTestReason)',
+                              routeTestReason == null
+                                  ? 'Test RTH route'
+                                  : 'Test RTH route • $routeTestReason',
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: routeTestReason == null ? Colors.white : LiquidGlassTheme.textMuted,
-                              ),
+                              style: p.button,
                             ),
                           ),
                         ],
@@ -1146,10 +1181,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
         // 3. Collapsible ZONES Section
         _collapsibleSection(
+          p: p,
           title: 'ZONES',
           icon: Icons.polyline_rounded,
           expanded: _zonesExpanded,
@@ -1158,24 +1194,24 @@ class _GlassControlDockState extends State<GlassControlDock> {
             children: [
               LiquidGlassButton(
                 width: double.infinity,
-                height: 42,
+                height: 44,
                 borderRadius: BorderRadius.circular(12),
-                borderColor: LiquidGlassTheme.accentRiverOlive,
+                borderColor: p.infoBlue,
                 isSelected: isGridDrawing,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
-                tooltip: 'Tap map corners to define Coverage Pattern polygon',
+                activeColor: p.infoBlue,
+                tooltip: 'Tap map corners to define sweep zone',
                 onTap: () => mission.setInteractionMode(
                   isGridDrawing ? MapInteractionMode.none : MapInteractionMode.drawGridPolygon,
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.draw, size: 16, color: LiquidGlassTheme.accentRiverOlive),
+                    Icon(Icons.draw, size: 17, color: p.infoBlueText),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        isGridDrawing ? 'DRAWING ACTIVE (TAP MAP)' : 'DRAW COVERAGE ZONE',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11.5),
+                        isGridDrawing ? 'Drawing active (tap map)' : 'Draw coverage zone',
+                        style: p.button,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1187,26 +1223,26 @@ class _GlassControlDockState extends State<GlassControlDock> {
                 children: [
                   Expanded(
                     child: LiquidGlassButton(
-                      height: 42,
+                      height: 44,
                       borderRadius: BorderRadius.circular(12),
-                      borderColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.55),
+                      borderColor: p.rimLightEdge,
                       isSelected: isGeofenceDrawing,
-                      activeColor: LiquidGlassTheme.accentRiverOlive,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      tooltip: 'Tap map corners to draw safe geofence polygon',
+                      activeColor: p.infoBlue,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tooltip: 'Tap map corners to draw geofence polygon',
                       onTap: () => mission.setInteractionMode(
                         isGeofenceDrawing ? MapInteractionMode.none : MapInteractionMode.drawGeofencePolygon,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.edit_road, size: 15, color: LiquidGlassTheme.accentRiverOlive),
-                          const SizedBox(width: 5),
+                          Icon(Icons.edit_road, size: 16, color: p.textPrimary),
+                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              isGeofenceDrawing ? 'DRAWING...' : 'DRAW GEOFENCE',
+                              isGeofenceDrawing ? 'Drawing...' : 'Draw geofence',
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
+                              style: p.pill,
                             ),
                           ),
                         ],
@@ -1216,34 +1252,34 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: LiquidGlassButton(
-                      height: 42,
+                      height: 44,
                       borderRadius: BorderRadius.circular(12),
-                      borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.5),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      tooltip: 'Auto-detect river channel around RivSweep',
+                      borderColor: p.rimLightEdge,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tooltip: 'Detect river boundaries around RivSweep',
                       onTap: () async {
                         final detected = await mission.detectRiverAroundBoat(boat);
                         if (context.mounted) {
                           LiquidGlassToast.show(
                             context,
                             detected
-                                ? 'Detected OSM river boundaries & synced Return-Home route!'
-                                : 'Synced Return-Home route along river corridor.',
+                                ? 'River boundaries detected and return-home synced'
+                                : 'Synced return-home route along river corridor',
                             icon: Icons.water_rounded,
-                            accentColor: LiquidGlassTheme.accentCyanNav,
+                            accentColor: p.infoBlue,
                           );
                         }
                       },
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.water, size: 15, color: LiquidGlassTheme.accentCyanNav),
-                          SizedBox(width: 5),
+                          Icon(Icons.water, size: 16, color: p.infoBlueText),
+                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'DETECT RIVER',
+                              'Detect river',
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.white),
+                              style: p.pill,
                             ),
                           ),
                         ],
@@ -1255,10 +1291,11 @@ class _GlassControlDockState extends State<GlassControlDock> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
 
-        // 4. Collapsible OVERLAYS Section (Parts D2, G1, G2, G3)
+        // 4. Collapsible OVERLAYS Section (S4 removed Always-Show-Compass here; S6 matches map track colors)
         _collapsibleSection(
+          p: p,
           title: 'OVERLAYS',
           icon: Icons.layers_outlined,
           expanded: _overlaysExpanded,
@@ -1267,61 +1304,74 @@ class _GlassControlDockState extends State<GlassControlDock> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               LiquidGlassSwitchRow(
-                title: 'Always show map compass',
-                subtitle: 'Keep circular compass visible even when North-Up',
-                value: mission.alwaysShowCompass,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
-                onChanged: (v) => mission.toggleAlwaysShowCompass(v),
-              ),
-              LiquidGlassSwitchRow(
                 title: 'Water Quality Heatmap',
-                subtitle: 'Radial turbidity index gradient',
+                subtitle: 'Turbidity index gradient overlay',
                 value: mission.showHeatmap,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: (v) => mission.toggleHeatmap(v),
               ),
               LiquidGlassSwitchRow(
                 title: 'River Flow Vectors',
-                subtitle: 'Directional current drift arrows',
+                subtitle: 'Current drift direction arrows',
                 value: mission.showFlowVectors,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: (v) => mission.toggleFlowVectors(v),
               ),
               LiquidGlassSwitchRow(
                 title: 'Point of No Return (PNR) Ring',
                 subtitle: boat.hasLiveFeed
-                    ? 'Home: ${boat.distanceToHomeMeters.toStringAsFixed(0)}m | Safe: ${(boat.telemetry.estimatedRangeMeters / 2.0).toStringAsFixed(0)}m'
-                    : 'Last known range ring',
+                    ? 'Home ${boat.distanceToHomeMeters.toStringAsFixed(0)} m • Safe ${(boat.telemetry.estimatedRangeMeters / 2.0).toStringAsFixed(0)} m'
+                    : 'Last known safe range ring',
                 value: mission.showPnrRing,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
+                activeColor: p.safeGreen,
                 onChanged: (v) => mission.togglePnrRing(v),
               ),
-              if (mission.lawnmowerWaypoints.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                // Drawn route legend aligned cleanly with active coverage polylines (Part G3)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white.withOpacity(0.12)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(width: 12, height: 4, decoration: BoxDecoration(color: const Color(0xFF22C55E), borderRadius: BorderRadius.circular(2))),
-                      const SizedBox(width: 5),
-                      const Expanded(
-                        child: Text('Cleaned (Green)', style: TextStyle(color: Color(0xFF22C55E), fontSize: 10.5, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
-                      ),
-                      Container(width: 12, height: 4, decoration: BoxDecoration(color: const Color(0xFFFACC15), borderRadius: BorderRadius.circular(2))),
-                      const SizedBox(width: 5),
-                      const Expanded(
-                        child: Text('Remaining (Yellow)', style: TextStyle(color: Color(0xFFFACC15), fontSize: 10.5, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
-                      ),
-                    ],
-                  ),
+              const SizedBox(height: 8),
+              // S6: Legend matches map path colors directly
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: p.neutralGreyFill,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.rimLightEdge),
                 ),
-              ],
+                child: Row(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.mapCleanedTrack,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Cleaned',
+                        style: p.secondary.copyWith(color: p.textPrimary),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Container(
+                      width: 14,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.mapRemainingTrack,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Remaining',
+                        style: p.secondary.copyWith(color: p.textPrimary),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -1330,7 +1380,9 @@ class _GlassControlDockState extends State<GlassControlDock> {
   }
 
   Widget _collapsibleSection({
+    required RivSweepPalette p,
     required String title,
+    String? subtitle,
     required IconData icon,
     required bool expanded,
     required VoidCallback onToggle,
@@ -1348,13 +1400,22 @@ class _GlassControlDockState extends State<GlassControlDock> {
             onTap: onToggle,
             child: Row(
               children: [
-                Icon(icon, size: 15, color: LiquidGlassTheme.accentRiverOlive),
-                const SizedBox(width: 7),
-                Expanded(child: Text(title, style: LiquidGlassTheme.sectionHeader)),
+                Icon(icon, size: 17, color: p.infoBlueText),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: p.sectionLabel),
+                      if (subtitle != null)
+                        Text(subtitle, style: p.secondary, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
                 Icon(
                   expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                  size: 18,
-                  color: LiquidGlassTheme.textSecondary,
+                  size: 20,
+                  color: p.textSecondary,
                 ),
               ],
             ),
@@ -1369,24 +1430,47 @@ class _GlassControlDockState extends State<GlassControlDock> {
   }
 
   // ====================================================================
-  // TAB 3: LOGS & DATA (Readiness Summary, Telemetry, Mission Log — Parts B2, B4, C9, D9, E3, H3)
+  // TAB 2: LOGS & DATA (L1-L7, P2)
   // ====================================================================
-  Widget _buildLogsTab(BoatProvider boat, MissionProvider mission) {
+  Widget _buildLogsTab(BoatProvider boat, MissionProvider mission, RivSweepPalette p) {
     final telemetry = boat.telemetry;
     final bool hasLive = boat.hasLiveFeed;
     final headingSol = boat.evaluateHeadingForBearing(0.0);
     final failingChecks = boat.failingPreLaunchChecks;
+    final bool canLaunch = hasLive && failingChecks.isEmpty;
+
+    // L2: Single readiness summary line matching connection & check states
+    final RivSemanticTone readinessTone = !hasLive
+        ? RivSemanticTone.neutralGrey
+        : (failingChecks.isEmpty ? RivSemanticTone.safeGreen : RivSemanticTone.warnAmber);
+    final String readinessLine = !hasLive
+        ? 'Connect to check readiness'
+        : (failingChecks.isEmpty
+            ? 'Ready to launch'
+            : '${failingChecks.length} ${failingChecks.length == 1 ? 'check' : 'checks'} failing: ${failingChecks.join(', ')}');
+
+    // L6: Deduplicate E_STOP ONLY if exact same timestamp; keep genuine repeated presses
+    final List<Map<String, String>> visibleLogs = [];
+    for (final entry in _actionLogs) {
+      if (visibleLogs.isNotEmpty &&
+          entry['action'] == 'E_STOP' &&
+          visibleLogs.last['action'] == 'E_STOP' &&
+          entry['timestamp'] == visibleLogs.last['timestamp']) {
+        continue;
+      }
+      visibleLogs.add(entry);
+    }
 
     return ListView(
       controller: widget.scrollController,
       padding: EdgeInsets.fromLTRB(
         widget.compact ? 10 : 12,
-        8,
+        10,
         widget.compact ? 10 : 12,
         24,
       ),
       children: [
-        // GROUP 1: Pre-Launch Boat Readiness (Part B4, C9)
+        // GROUP 1: Pre-Launch Boat Readiness (L1-L4: NO Up to date badge here)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
           padding: const EdgeInsets.all(12),
@@ -1394,120 +1478,106 @@ class _GlassControlDockState extends State<GlassControlDock> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text('PRE-LAUNCH BOAT READINESS', style: LiquidGlassTheme.sectionHeader, overflow: TextOverflow.ellipsis),
-                  ),
-                  ValueListenableBuilder(
-                    valueListenable: AppSelfUpdateService.instance.availableUpdateNotifier,
-                    builder: (_, release, __) {
-                      final hasUpdate = release != null;
-                      return LiquidGlassButton(
-                        height: 28,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        borderRadius: BorderRadius.circular(9),
-                        borderColor: hasUpdate
-                            ? LiquidGlassTheme.accentAmberWarn
-                            : LiquidGlassTheme.accentRiverOlive,
-                        tooltip: hasUpdate
-                            ? 'Tap to update RivSweep GCS to v${release.cleanVersion}'
-                            : 'RivSweep GCS is up to date',
-                        onTap: () => AppUpdateDialog.checkAndShow(context, userTriggered: true),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              hasUpdate ? Icons.system_update_rounded : Icons.check_circle_outline,
-                              size: 12,
-                              color: hasUpdate
-                                  ? LiquidGlassTheme.accentAmberWarn
-                                  : LiquidGlassTheme.accentRiverOlive,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              hasUpdate ? 'UPDATE v${release.cleanVersion}' : 'Up to date',
-                              style: TextStyle(
-                                color: hasUpdate
-                                    ? LiquidGlassTheme.accentAmberWarn
-                                    : LiquidGlassTheme.accentRiverOlive,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+              Text('PRE-LAUNCH READINESS', style: p.sectionLabel),
               const SizedBox(height: 6),
               Text(
-                boat.preLaunchSummaryText,
-                style: TextStyle(
-                  color: failingChecks.isEmpty
-                      ? LiquidGlassTheme.accentRiverOlive
-                      : LiquidGlassTheme.accentAmberWarn,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                readinessLine,
+                style: p.body.copyWith(
+                  color: p.onFillTextFor(readinessTone),
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+              // L4: Unknown readiness tiles show "—" with "No data" in neutral grey (never amber/red)
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  _readinessPill(
-                    'GPS',
-                    !hasLive
-                        ? 'No data'
-                        : (!telemetry.gpsOk ? 'NO SENSOR' : (telemetry.gpsFix ? 'OK' : 'NO FIX')),
-                    !hasLive
-                        ? LiquidGlassTheme.textMuted
-                        : ((telemetry.gpsOk && telemetry.gpsFix)
-                            ? LiquidGlassTheme.accentRiverOlive
-                            : LiquidGlassTheme.accentCoralDanger),
+                  _readinessTile(
+                    p: p,
+                    title: 'GPS',
+                    status: !hasLive ? '—' : (telemetry.gpsFix ? 'Fix OK' : 'No fix'),
+                    subtitle: !hasLive ? 'No data' : null,
+                    tone: !hasLive
+                        ? RivSemanticTone.neutralGrey
+                        : (telemetry.gpsFix ? RivSemanticTone.safeGreen : RivSemanticTone.warnAmber),
                   ),
-                  _readinessPill(
-                    'IMU',
-                    !hasLive ? 'No data' : (telemetry.imuOk ? 'READY' : 'NO SENSOR'),
-                    !hasLive
-                        ? LiquidGlassTheme.textMuted
-                        : (telemetry.imuOk ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.accentCoralDanger),
+                  _readinessTile(
+                    p: p,
+                    title: 'IMU',
+                    status: !hasLive ? '—' : (telemetry.imuOk ? 'OK' : 'Offline'),
+                    subtitle: !hasLive ? 'No data' : null,
+                    tone: !hasLive
+                        ? RivSemanticTone.neutralGrey
+                        : (telemetry.imuOk ? RivSemanticTone.safeGreen : RivSemanticTone.warnAmber),
                   ),
-                  _readinessPill(
-                    'BATTERY',
-                    !hasLive ? 'No data' : (telemetry.battOk ? '${telemetry.batteryPct.round()}%' : 'NO SENSOR'),
-                    !hasLive
-                        ? LiquidGlassTheme.textMuted
-                        : ((telemetry.battOk && telemetry.batteryPct > 25)
-                            ? LiquidGlassTheme.accentRiverOlive
-                            : LiquidGlassTheme.accentCoralDanger),
+                  _readinessTile(
+                    p: p,
+                    title: 'Battery',
+                    status: !hasLive
+                        ? '—'
+                        : (telemetry.battOk ? '${telemetry.batteryPct.toStringAsFixed(0)}%' : 'No sensor'),
+                    subtitle: !hasLive ? 'No data' : null,
+                    tone: !hasLive
+                        ? RivSemanticTone.neutralGrey
+                        : (telemetry.battOk && telemetry.batteryPct > 25
+                            ? RivSemanticTone.safeGreen
+                            : RivSemanticTone.warnAmber),
                   ),
-                  _readinessPill(
-                    'MOTOR TEMP',
-                    !hasLive ? 'No data' : (telemetry.tempOk ? '${telemetry.driverTemp.round()}°C' : 'NO SENSOR'),
-                    !hasLive
-                        ? LiquidGlassTheme.textMuted
-                        : (!telemetry.tempOk || telemetry.driverTemp > 70
-                            ? LiquidGlassTheme.accentCoralDanger
-                            : (telemetry.driverTemp > 55 ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentRiverOlive)),
-                  ),
-                  _readinessPill(
-                    'RTH ROUTE',
-                    mission.computedReverseRoute.length >= 2 ? '${mission.computedReverseRoute.length} PTS' : 'IDLE',
-                    mission.computedReverseRoute.length >= 2 ? LiquidGlassTheme.accentCyanNav : LiquidGlassTheme.textMuted,
+                  _readinessTile(
+                    p: p,
+                    title: 'Motor temp',
+                    status: !hasLive
+                        ? '—'
+                        : (telemetry.tempOk ? '${telemetry.driverTemp.toStringAsFixed(0)}°C' : 'No sensor'),
+                    subtitle: !hasLive ? 'No data' : null,
+                    tone: !hasLive
+                        ? RivSemanticTone.neutralGrey
+                        : (!telemetry.tempOk
+                            ? RivSemanticTone.neutralGrey
+                            : (telemetry.driverTemp > 70
+                                ? RivSemanticTone.faultRed
+                                : (telemetry.driverTemp > 55
+                                    ? RivSemanticTone.warnAmber
+                                    : RivSemanticTone.safeGreen))),
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              // L3: Launch gate tied strictly to green readiness + live link
+              LiquidGlassButton(
+                width: double.infinity,
+                height: 44,
+                borderRadius: BorderRadius.circular(12),
+                backgroundColor: p.safeGreenFill,
+                borderColor: p.safeGreen,
+                isDisabled: !canLaunch,
+                tooltip: canLaunch ? 'Ready to launch sweep mission' : readinessLine,
+                onTap: canLaunch
+                    ? () {
+                        widget.onTabChanged(1);
+                      }
+                    : null,
+                child: Text(
+                  canLaunch ? 'Launch coverage mission' : 'Launch blocked',
+                  style: p.button,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!canLaunch) ...[
+                const SizedBox(height: 5),
+                Text(
+                  readinessLine,
+                  style: p.secondary,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 10),
 
-        // GROUP 2: Live Telemetry Table (Parts B2, D4, D9, E2, E3)
+        // GROUP 2: Live Telemetry Table (L5, B2, D9)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
           padding: const EdgeInsets.all(12),
@@ -1518,84 +1588,103 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
-                    child: Text('LIVE TELEMETRY', style: LiquidGlassTheme.sectionHeader, overflow: TextOverflow.ellipsis),
+                  Expanded(
+                    child: Text('LIVE TELEMETRY', style: p.sectionLabel, overflow: TextOverflow.ellipsis),
                   ),
                   LiquidGlassButton(
+                    height: 32,
                     borderRadius: BorderRadius.circular(8),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    tooltip: 'Adjust RivSweep collection width',
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    tooltip: 'Adjust RivSweep swath width',
                     onTap: () => _showBoatWidthDialog(context, mission),
                     child: Text(
                       'Width ${mission.boatWidthMeters.toStringAsFixed(2)} m',
-                      style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentRiverOlive),
+                      style: p.pill.copyWith(color: p.infoBlueText),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              _metricRow('RivSweep Unit', boat.boatName),
+              _metricRow(p, 'RivSweep unit', boat.boatName),
               _metricRow(
-                'GPS Fix Status',
+                p,
+                'GPS fix',
                 hasLive
-                    ? (!telemetry.gpsOk ? 'No GPS sensor' : (telemetry.gpsFix ? 'LOCKED (3D)' : 'NO FIX'))
-                    : 'No data',
+                    ? (!telemetry.gpsOk ? 'No sensor' : (telemetry.gpsFix ? '3D lock' : 'No fix'))
+                    : '—',
                 isMissing: !hasLive || !telemetry.gpsOk,
               ),
               _metricRow(
+                p,
                 'Coordinates',
                 hasLive && telemetry.hasValidGpsCoord
                     ? '${telemetry.lat.toStringAsFixed(5)}, ${telemetry.lng.toStringAsFixed(5)}'
-                    : (hasLive ? 'Waiting GPS fix' : 'No data'),
+                    : '—',
                 isMissing: !hasLive || !telemetry.hasValidGpsCoord,
               ),
               _metricRow(
-                'Distance to Home',
-                hasLive && telemetry.hasValidGpsCoord ? '${boat.distanceToHomeMeters.toStringAsFixed(1)} m' : 'No data',
+                p,
+                'Distance home',
+                hasLive && telemetry.hasValidGpsCoord
+                    ? '${boat.distanceToHomeMeters.toStringAsFixed(1)} m'
+                    : '—',
                 isMissing: !hasLive || !telemetry.hasValidGpsCoord,
               ),
               _metricRow(
+                p,
                 'Heading',
                 hasLive
-                    ? (headingSol.isAvailable ? '${headingSol.cardinalText} (${headingSol.activeSource})' : 'No IMU sensor')
-                    : 'No data',
+                    ? (headingSol.isAvailable ? '${headingSol.cardinalText} (${headingSol.activeSource})' : '—')
+                    : '—',
                 isMissing: !hasLive || !headingSol.isAvailable,
               ),
               _metricRow(
+                p,
                 'Speed',
-                hasLive ? (telemetry.gpsOk ? '${telemetry.speed.toStringAsFixed(2)} m/s' : 'No GPS sensor') : 'No data',
+                hasLive && telemetry.gpsOk ? '${telemetry.speed.toStringAsFixed(2)} m/s' : '—',
                 isMissing: !hasLive || !telemetry.gpsOk,
               ),
               _metricRow(
-                'Turbidity Index',
-                hasLive ? (telemetry.turbOk ? '${telemetry.turbidity.toStringAsFixed(1)} NTU' : 'No sensor') : 'No data',
+                p,
+                'Turbidity',
+                hasLive && telemetry.turbOk ? '${telemetry.turbidity.toStringAsFixed(1)} NTU' : '—',
                 isMissing: !hasLive || !telemetry.turbOk,
               ),
               _metricRow(
+                p,
                 'Battery',
-                hasLive
-                    ? (telemetry.battOk
-                        ? '${telemetry.batteryV.toStringAsFixed(2)}V (${telemetry.batteryPct.toStringAsFixed(0)}%) ~${telemetry.estimatedMinutesRemaining}m'
-                        : 'No sensor')
-                    : 'No data',
+                hasLive && telemetry.battOk
+                    ? '${telemetry.batteryV.toStringAsFixed(2)}V (${telemetry.batteryPct.toStringAsFixed(0)}%)'
+                    : '—',
                 isMissing: !hasLive || !telemetry.battOk,
               ),
               Tooltip(
-                message: 'BTS7960 dual H-bridge driver temperature sensor',
+                message: 'BTS7960 dual H-bridge motor driver temperature sensor',
                 child: _metricRow(
+                  p,
                   'Motor driver temp',
-                  hasLive ? (telemetry.tempOk ? '${telemetry.driverTemp.toStringAsFixed(1)}°C' : 'No sensor') : 'No data',
+                  hasLive && telemetry.tempOk ? '${telemetry.driverTemp.toStringAsFixed(1)}°C' : '—',
                   isMissing: !hasLive || !telemetry.tempOk,
                 ),
               ),
-              _metricRow('Return-home sync', hasLive ? 'Seq #${telemetry.rthSeq} [${telemetry.rthStage}]' : 'No data', isMissing: !hasLive),
-              _metricRow('Ping Latency', hasLive ? '${boat.latencyMs} ms' : 'No data', isMissing: !hasLive),
+              _metricRow(
+                p,
+                'Return home sync',
+                hasLive ? '#${telemetry.rthSeq} • ${telemetry.rthStage}' : '—',
+                isMissing: !hasLive,
+              ),
+              _metricRow(
+                p,
+                'Latency',
+                hasLive ? '${boat.latencyMs} ms' : '—',
+                isMissing: !hasLive,
+              ),
             ],
           ),
         ),
         const SizedBox(height: 10),
 
-        // GROUP 3: Mission Log, Operator Action Audit & Field Guide (Parts A5, E3, H3)
+        // GROUP 3: Mission Log & Field Guide (L6, A5, P2)
         LiquidGlassLens(
           variant: LiquidGlassVariant.recessedWell,
           padding: const EdgeInsets.all(12),
@@ -1606,68 +1695,86 @@ class _GlassControlDockState extends State<GlassControlDock> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Tooltip(
-                      message: 'Stored in local SQLite telemetry & action vault',
-                      child: Text('MISSION LOG & GUIDE', style: LiquidGlassTheme.sectionHeader, overflow: TextOverflow.ellipsis),
+                      message: 'Stored locally in SQLite telemetry and action vault',
+                      child: Text('MISSION LOG', style: p.sectionLabel, overflow: TextOverflow.ellipsis),
                     ),
                   ),
+                  // L6: Neutral text colour, always matches visible entries count
                   Text(
-                    '$_dbCount RECORDS',
-                    style: LiquidGlassTheme.telemetryReadout.copyWith(color: LiquidGlassTheme.accentRiverOlive, fontSize: 10.5),
+                    '${visibleLogs.length} ${visibleLogs.length == 1 ? 'entry' : 'entries'}',
+                    style: p.secondary.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
                 ],
               ),
-              if (_actionLogs.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                ..._actionLogs.take(4).map((entry) => Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '• ${entry['action']}: ${entry['details']}',
-                        style: const TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 10.5),
-                        overflow: TextOverflow.ellipsis,
+              const SizedBox(height: 8),
+              if (visibleLogs.isEmpty)
+                Text('No mission log entries yet.', style: p.secondary)
+              else
+                ...visibleLogs.take(8).map((entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _formatLogTime(entry['timestamp'] ?? ''),
+                            style: p.logTime.copyWith(color: p.textSecondary),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _humanizeLogEntry(
+                                entry['action'] ?? '',
+                                entry['details'] ?? '',
+                              ),
+                              style: p.logMessage,
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                            ),
+                          ),
+                        ],
                       ),
                     )),
-              ],
               const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: LiquidGlassButton(
-                      height: 44,
+                      height: 46,
                       borderRadius: BorderRadius.circular(12),
-                      backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.20),
-                      borderColor: LiquidGlassTheme.accentRiverOlive,
+                      backgroundColor: p.infoBlueFill,
+                      borderColor: p.infoBlue,
                       onTap: () async {
                         try {
                           final path = await DatabaseService.instance.exportCsv();
                           if (context.mounted) {
                             LiquidGlassToast.show(
                               context,
-                              'CSV saved to: $path',
+                              'CSV saved to $path',
                               icon: Icons.download_done_rounded,
-                              accentColor: LiquidGlassTheme.accentRiverOlive,
+                              accentColor: p.safeGreen,
                             );
                           }
-                          _refreshDbCount();
+                          _refreshLogs();
                         } catch (e) {
                           if (context.mounted) {
                             LiquidGlassToast.show(
                               context,
                               'Export failed: $e',
                               icon: Icons.error_outline,
-                              accentColor: LiquidGlassTheme.accentCoralDanger,
+                              accentColor: p.faultRed,
                             );
                           }
                         }
                       },
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.download_rounded, size: 16, color: LiquidGlassTheme.accentRiverOlive),
-                          SizedBox(width: 6),
+                          Icon(Icons.download_rounded, size: 17, color: p.infoBlueText),
+                          const SizedBox(width: 6),
                           Flexible(
-                            child: Text('EXPORT CSV', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.white)),
+                            child: Text('Export CSV', overflow: TextOverflow.ellipsis, style: p.button),
                           ),
                         ],
                       ),
@@ -1675,71 +1782,84 @@ class _GlassControlDockState extends State<GlassControlDock> {
                   ),
                   const SizedBox(width: 8),
                   LiquidGlassButton(
-                    height: 44,
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     borderRadius: BorderRadius.circular(12),
-                    backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.18),
-                    borderColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.6),
+                    backgroundColor: p.faultRedFill,
+                    borderColor: p.faultRed,
                     onTap: () async {
                       final confirm = await showLiquidGlassDialog<bool>(
                         context: context,
                         maxWidth: 400,
-                        accentColor: LiquidGlassTheme.accentCoralDanger,
-                        builder: (ctx) => Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Clear Mission Log?', style: LiquidGlassTheme.cardTitle),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'This removes all recorded telemetry, drift vectors, and operator audit logs.',
-                              style: LiquidGlassTheme.body,
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                LiquidGlassButton(
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: () => Navigator.pop(ctx, false),
-                                  child: const Text('Cancel', style: LiquidGlassTheme.buttonLabel),
-                                ),
-                                const SizedBox(width: 8),
-                                LiquidGlassButton(
-                                  borderRadius: BorderRadius.circular(10),
-                                  backgroundColor: LiquidGlassTheme.accentCoralDanger.withOpacity(0.28),
-                                  borderColor: LiquidGlassTheme.accentCoralDanger,
-                                  onTap: () => Navigator.pop(ctx, true),
-                                  child: const Text('Clear Logs', style: TextStyle(color: LiquidGlassTheme.accentCoralDanger, fontWeight: FontWeight.bold, fontSize: 12)),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                        accentColor: p.faultRed,
+                        builder: (ctx) {
+                          final dp = RivSweepTheme.of(ctx);
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Clear mission log?', style: dp.titleScreen),
+                              const SizedBox(height: 8),
+                              Text(
+                                'This removes all recorded telemetry, drift vectors, and operator audit logs.',
+                                style: dp.body,
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  LiquidGlassButton(
+                                    height: 42,
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => Navigator.pop(ctx, false),
+                                    child: Text('Cancel', style: dp.button),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  LiquidGlassButton(
+                                    height: 42,
+                                    borderRadius: BorderRadius.circular(10),
+                                    backgroundColor: dp.faultRedFill,
+                                    borderColor: dp.faultRed,
+                                    onTap: () => Navigator.pop(ctx, true),
+                                    child: Text(
+                                      'Clear logs',
+                                      style: dp.button.copyWith(color: dp.faultRedText),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                        },
                       );
                       if (confirm == true) {
                         await DatabaseService.instance.clearAllLogs();
                         await DatabaseService.instance.logOperatorAction('CLEAR_LOGS', 'Mission log cleared');
-                        _refreshDbCount();
+                        _refreshLogs();
                       }
                     },
-                    child: const Text('CLEAR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCoralDanger)),
+                    child: Text('Clear', style: p.button.copyWith(color: p.faultRedText)),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               LiquidGlassButton(
                 width: double.infinity,
-                height: 44,
+                height: 46,
                 borderRadius: BorderRadius.circular(12),
-                borderColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.55),
+                borderColor: p.rimLightEdge,
                 onTap: () => OperatorGuidePage.open(context),
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.menu_book_rounded, size: 16, color: LiquidGlassTheme.accentCyanNav),
-                    SizedBox(width: 8),
+                    Icon(Icons.menu_book_rounded, size: 17, color: p.infoBlueText),
+                    const SizedBox(width: 8),
                     Flexible(
-                      child: Text('OPEN OPERATOR FIELD GUIDE', overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.white)),
+                      child: Text(
+                        'Operator field guide',
+                        overflow: TextOverflow.ellipsis,
+                        style: p.button,
+                      ),
                     ),
                   ],
                 ),
@@ -1751,8 +1871,48 @@ class _GlassControlDockState extends State<GlassControlDock> {
     );
   }
 
-  /// Inline FIRMWARE panel inside dock tab 3 (Part C1).
-  Widget _buildFirmwareLauncherTab(BoatProvider boat) {
+  static String _formatLogTime(String iso) {
+    final parsed = DateTime.tryParse(iso);
+    if (parsed == null) return '--:--:--';
+    final h = parsed.hour.toString().padLeft(2, '0');
+    final m = parsed.minute.toString().padLeft(2, '0');
+    final s = parsed.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  /// L6: Translate internal codes into plain operator sentences
+  static String _humanizeLogEntry(String code, String details) {
+    switch (code) {
+      case 'DEMO_OFF':
+        return 'Demo mode off';
+      case 'DEMO_ON':
+        return 'Demo mode on';
+      case 'E_STOP':
+        return 'Emergency stop triggered';
+      case 'CLEAR_LOGS':
+        return 'Mission log cleared';
+      case 'ARM':
+        return 'Motors armed';
+      case 'DISARM':
+        return details.isNotEmpty ? 'Motors disarmed ($details)' : 'Motors disarmed';
+      case 'RTH':
+        return 'Return home started';
+      case 'CANCEL_RTH':
+        return 'Return home cancelled';
+      case 'ANCHOR':
+        return 'Anchor hold engaged';
+      case 'RELEASE_ANCHOR':
+        return 'Anchor released';
+      case 'SET_HOME':
+        return details.isNotEmpty ? details : 'Home dock updated';
+      case 'USB_CONNECT':
+        return details.isNotEmpty ? details : 'Connected via USB';
+      default:
+        return details.isNotEmpty ? details : code;
+    }
+  }
+
+  Widget _buildFirmwareLauncherTab() {
     return EspFirmwareCenterPanel(
       inline: true,
       onClose: () => widget.onTabChanged(0),
@@ -1760,48 +1920,63 @@ class _GlassControlDockState extends State<GlassControlDock> {
     );
   }
 
-  Widget _readinessPill(String title, String status, Color color) {
+  Widget _readinessTile({
+    required RivSweepPalette p,
+    required String title,
+    required String status,
+    String? subtitle,
+    required RivSemanticTone tone,
+  }) {
+    final border = p.accentFor(tone);
+    final fill = p.fillFor(tone);
+    final fg = p.onFillTextFor(tone);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.14),
+        color: fill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.65), width: 1.0),
+        border: Border.all(color: border.withOpacity(0.75), width: 1.0),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, style: const TextStyle(color: LiquidGlassTheme.textSecondary, fontSize: 8.5, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 2),
+          Text(title, style: p.headerLabel),
+          const SizedBox(height: 3),
           Text(
             status,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
+            style: p.pill.copyWith(
+              color: fg,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle, style: p.secondary.copyWith(color: fg)),
+          ],
         ],
       ),
     );
   }
 
-  Widget _metricRow(String label, String value, {bool isMissing = false}) {
+  Widget _metricRow(RivSweepPalette p, String label, String value, {bool isMissing = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
-            child: Text(label, style: LiquidGlassTheme.body.copyWith(fontSize: 11), overflow: TextOverflow.ellipsis),
+            child: Text(label, style: p.secondary, overflow: TextOverflow.ellipsis),
           ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: LiquidGlassTheme.telemetryReadout.copyWith(
-              fontSize: 11,
-              color: isMissing ? LiquidGlassTheme.textMuted : LiquidGlassTheme.textPrimary,
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: p.telemetryValue.copyWith(
+                color: isMissing ? p.neutralGreyText : p.textPrimary,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
@@ -1814,93 +1989,97 @@ class _GlassControlDockState extends State<GlassControlDock> {
     showLiquidGlassDialog<void>(
       context: context,
       maxWidth: 430,
-      accentColor: LiquidGlassTheme.accentRiverOlive,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.straighten_rounded, color: LiquidGlassTheme.accentRiverOlive, size: 20),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'COVERAGE SWATH WIDTH',
-                  style: LiquidGlassTheme.cardTitle,
-                  overflow: TextOverflow.ellipsis,
+      accentColor: RivSweepTheme.of(context).infoBlue,
+      builder: (ctx) {
+        final p = RivSweepTheme.of(ctx);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.straighten_rounded, color: p.infoBlueText, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Swath width',
+                    style: p.titleScreen,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Enter RivSweep collection width (Width m). Coverage pattern spacing updates automatically.',
-            style: LiquidGlassTheme.body,
-          ),
-          const SizedBox(height: 14),
-          LiquidGlassInput(
-            controller: controller,
-            label: 'Swath Width (Meters)',
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            suffixText: 'm',
-          ),
-          const SizedBox(height: 12),
-          const Text('QUICK PRESETS:', style: LiquidGlassTheme.sectionHeader),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [0.50, 0.85, 1.00, 1.20, 1.50, 2.00].map((preset) {
-              final isSelected = (mission.boatWidthMeters - preset).abs() < 0.01;
-              return LiquidGlassButton(
-                borderRadius: BorderRadius.circular(10),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                isSelected: isSelected,
-                activeColor: LiquidGlassTheme.accentRiverOlive,
-                onTap: () => controller.text = preset.toStringAsFixed(2),
-                child: Text(
-                  '${preset.toStringAsFixed(2)}m',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isSelected ? LiquidGlassTheme.accentRiverOlive : Colors.white),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Enter RivSweep collection width in meters. Coverage pass spacing updates automatically.',
+              style: p.body,
+            ),
+            const SizedBox(height: 14),
+            LiquidGlassInput(
+              controller: controller,
+              label: 'Swath width (m)',
+              technical: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              suffixText: 'm',
+            ),
+            const SizedBox(height: 12),
+            Text('QUICK PRESETS', style: p.sectionLabel),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [0.50, 0.85, 1.00, 1.20, 1.50, 2.00].map((preset) {
+                final isSelected = (mission.boatWidthMeters - preset).abs() < 0.01;
+                return LiquidGlassButton(
+                  height: 36,
+                  borderRadius: BorderRadius.circular(10),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  isSelected: isSelected,
+                  activeColor: p.infoBlue,
+                  onTap: () => controller.text = preset.toStringAsFixed(2),
+                  child: Text(
+                    '${preset.toStringAsFixed(2)} m',
+                    style: p.pill.copyWith(color: isSelected ? p.infoBlueText : p.textPrimary),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                LiquidGlassButton(
+                  height: 42,
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => Navigator.of(ctx).pop(),
+                  child: Text('Cancel', style: p.button),
                 ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              LiquidGlassButton(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => Navigator.of(ctx).pop(),
-                child: const Text('CANCEL', style: LiquidGlassTheme.buttonLabel),
-              ),
-              const SizedBox(width: 8),
-              LiquidGlassButton(
-                borderRadius: BorderRadius.circular(10),
-                backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.25),
-                borderColor: LiquidGlassTheme.accentRiverOlive,
-                onTap: () {
-                  final val = double.tryParse(controller.text);
-                  if (val != null && val >= 0.2 && val <= 10.0) {
-                    mission.setBoatWidthMeters(val);
-                    Navigator.of(ctx).pop();
-                    LiquidGlassToast.show(
-                      context,
-                      'Boat swath width updated to ${val.toStringAsFixed(2)}m',
-                      icon: Icons.straighten_rounded,
-                      accentColor: LiquidGlassTheme.accentRiverOlive,
-                    );
-                  }
-                },
-                child: const Text(
-                  'APPLY',
-                  style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontWeight: FontWeight.bold, fontSize: 12),
+                const SizedBox(width: 8),
+                LiquidGlassButton(
+                  height: 42,
+                  borderRadius: BorderRadius.circular(10),
+                  backgroundColor: p.infoBlueFill,
+                  borderColor: p.infoBlue,
+                  onTap: () {
+                    final val = double.tryParse(controller.text);
+                    if (val != null && val >= 0.2 && val <= 10.0) {
+                      mission.setBoatWidthMeters(val);
+                      Navigator.of(ctx).pop();
+                      LiquidGlassToast.show(
+                        context,
+                        'Swath width updated to ${val.toStringAsFixed(2)} m',
+                        icon: Icons.straighten_rounded,
+                        accentColor: p.infoBlue,
+                      );
+                    }
+                  },
+                  child: Text('Apply', style: p.button.copyWith(color: p.infoBlueText)),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1908,11 +2087,15 @@ class _GlassControlDockState extends State<GlassControlDock> {
 class _DriveCompassDialPainter extends CustomPainter {
   final double headingDeg;
   final Color needleColor;
+  final Color northTickColor;
+  final Color ringColor;
   final bool isLive;
 
   const _DriveCompassDialPainter({
     required this.headingDeg,
     required this.needleColor,
+    required this.northTickColor,
+    required this.ringColor,
     required this.isLive,
   });
 
@@ -1925,17 +2108,16 @@ class _DriveCompassDialPainter extends CustomPainter {
       center,
       radius,
       Paint()
-        ..color = Colors.white.withOpacity(0.14)
+        ..color = ringColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
 
-    // North tick
     canvas.drawLine(
       Offset(center.dx, center.dy - radius),
       Offset(center.dx, center.dy - radius + 4),
       Paint()
-        ..color = LiquidGlassTheme.accentCoralDanger.withOpacity(0.9)
+        ..color = northTickColor
         ..strokeWidth = 1.6,
     );
 
@@ -1962,5 +2144,7 @@ class _DriveCompassDialPainter extends CustomPainter {
   bool shouldRepaint(_DriveCompassDialPainter oldDelegate) =>
       oldDelegate.headingDeg != headingDeg ||
       oldDelegate.needleColor != needleColor ||
+      oldDelegate.northTickColor != northTickColor ||
+      oldDelegate.ringColor != ringColor ||
       oldDelegate.isLive != isLive;
 }

@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/compass_heading_service.dart';
+import '../theme/rivsweep_theme.dart';
 
 // ====================================================================
 // 1. TOP-DOWN RIVSWEEP CATAMARAN MAP MARKER & HEADING STICK (PARTS B3, D3-D7)
@@ -183,29 +184,36 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
                               tipOffset.dx * 1.12,
                               tipOffset.dy * 1.12,
                             ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xD90B121C),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: stickColor.withOpacity(0.9), width: 1.0),
-                              ),
-                              child: Text(
-                                !stickSolution.isAvailable
-                                    ? 'NO IMU'
-                                    : (stickSolution.stickStatus == HeadingStickStatus.staleGrey
-                                        ? '${stickSolution.cardinalText} • ${stickSolution.ageText}'
-                                        : stickSolution.cardinalText),
-                                style: TextStyle(
-                                  color: stickColor,
-                                  fontSize: 8.5,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
-                                ),
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                            child: Builder(
+                              builder: (ctx) {
+                                final p = RivSweepTheme.of(ctx);
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: RivSweepTheme.space8,
+                                    vertical: RivSweepTheme.space4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.panelSurface,
+                                    borderRadius: RivSweepTheme.borderControl,
+                                    border: Border.all(color: stickColor, width: 1.0),
+                                  ),
+                                  child: Text(
+                                    !stickSolution.isAvailable
+                                        ? 'No sensor'
+                                        : (stickSolution.stickStatus == HeadingStickStatus.staleGrey
+                                            ? '${stickSolution.cardinalText} • ${stickSolution.ageText}'
+                                            : stickSolution.cardinalText),
+                                    style: p.headerLabel.copyWith(
+                                      color: stickSolution.stickStatus == HeadingStickStatus.staleGrey
+                                          ? p.neutralGreyText
+                                          : stickColor,
+                                    ),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              },
                             ),
                           ),
                       ],
@@ -214,32 +222,31 @@ class _CatamaranMapMarkerState extends State<CatamaranMapMarker>
                 ),
               ),
 
-              // Greyed Last-Known Age Pill when disconnected / stale (Part B3)
+              // Greyed Last-Known Age Pill when disconnected / stale (B3, H9)
               if (!widget.hasLiveFeed) ...[
-                const SizedBox(height: 2),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xCC0F172A),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0x8894A3B8), width: 1.0),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 2)),
-                    ],
-                  ),
-                  child: Text(
-                    'last seen ${widget.lastSeenAgeText}',
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFE2E8F0),
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                const SizedBox(height: RivSweepTheme.space4),
+                Builder(
+                  builder: (ctx) {
+                    final p = RivSweepTheme.of(ctx);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: RivSweepTheme.space8,
+                        vertical: RivSweepTheme.space4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.panelSurface,
+                        borderRadius: RivSweepTheme.borderControl,
+                        border: Border.all(color: p.neutralGrey, width: 1.0),
+                      ),
+                      child: Text(
+                        'last seen ${widget.lastSeenAgeText}',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: p.headerLabel.copyWith(color: p.neutralGreyText),
+                      ),
+                    );
+                  },
                 ),
               ],
             ],
@@ -312,9 +319,9 @@ class HomeDockPadMarker extends StatelessWidget {
               'H',
               style: TextStyle(
                 color: Color(0xFF38BDF8),
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.5,
+                fontFamily: RivSweepTheme.uiFont,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

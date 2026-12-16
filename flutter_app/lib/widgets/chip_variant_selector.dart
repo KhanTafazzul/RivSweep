@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/boat_provider.dart';
 import '../services/board_detector_service.dart';
 import '../services/github_release_service.dart';
+import '../theme/rivsweep_theme.dart';
 import 'liquid_glass.dart';
 
 /// Compact inline Water-Droplet Liquid Glass selector for ESP32 chip variants.
@@ -31,6 +32,7 @@ class _ChipVariantSelectorState extends State<ChipVariantSelector> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final detector = BoardDetectorService.instance;
     return AnimatedBuilder(
       animation: Listenable.merge([
@@ -43,59 +45,43 @@ class _ChipVariantSelectorState extends State<ChipVariantSelector> {
       builder: (context, _) {
         final manualSlug = detector.manualChipSlug;
         final isFailed = detector.isAutoDetectFailed && manualSlug == null;
-        final isProbing = detector.isProbing && manualSlug == null;
         final summary = detector.chipSelectorSummary;
-        final Color accent = isFailed
-            ? LiquidGlassTheme.accentAmberWarn
-            : (manualSlug != null || isProbing
-                ? LiquidGlassTheme.accentCyanNav
-                : LiquidGlassTheme.accentRiverOlive);
+        // F3: Chip Variant uses neutral styling (amber icon only if auto-detect failed).
+        final Color iconColor = isFailed ? p.warnAmberText : p.textSecondary;
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LiquidGlassButton(
-              height: widget.compact ? 36 : 40,
+              height: widget.compact ? 40 : 44,
               borderRadius: BorderRadius.circular(11),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              borderColor: accent.withOpacity(0.75),
-              backgroundColor: accent.withOpacity(0.14),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              borderColor: isFailed ? p.warnAmber.withOpacity(0.7) : p.rimLightEdge,
+              backgroundColor: p.neutralGreyFill,
               isDisabled: widget.isDisabled,
               onTap: () => setState(() => _isExpanded = !_isExpanded),
               child: Row(
                 children: [
                   Icon(
                     isFailed ? Icons.warning_amber_rounded : Icons.memory_rounded,
-                    size: 15,
-                    color: accent,
+                    size: 16,
+                    color: iconColor,
                   ),
-                  const SizedBox(width: 7),
-                  const Text(
-                    'Chip Variant:',
-                    style: TextStyle(
-                      color: LiquidGlassTheme.textSecondary,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  const SizedBox(width: 8),
+                  Text('Chip Variant:', style: p.secondary),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       summary,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: widget.compact ? 11 : 11.5,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                      style: p.pill.copyWith(color: p.textPrimary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Icon(
                     _isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                    size: 17,
-                    color: Colors.white70,
+                    size: 18,
+                    color: p.textSecondary,
                   ),
                 ],
               ),
@@ -111,7 +97,7 @@ class _ChipVariantSelectorState extends State<ChipVariantSelector> {
                         variant: LiquidGlassVariant.recessedWell,
                         borderRadius: BorderRadius.circular(12),
                         padding: const EdgeInsets.all(6),
-                        accentColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.45),
+                        accentColor: p.rimLightEdge,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: BoardDetectorService.chipSelectorOptions.map((opt) {
@@ -119,13 +105,11 @@ class _ChipVariantSelectorState extends State<ChipVariantSelector> {
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 4),
                               child: LiquidGlassButton(
-                                height: 32,
+                                height: 36,
                                 borderRadius: BorderRadius.circular(9),
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 isSelected: isSelected,
-                                activeColor: opt.slug == null
-                                    ? LiquidGlassTheme.accentRiverOlive
-                                    : LiquidGlassTheme.accentCyanNav,
+                                activeColor: p.infoBlue,
                                 onTap: () {
                                   detector.setManualChipOverride(opt.slug);
                                   setState(() => _isExpanded = false);
@@ -137,34 +121,25 @@ class _ChipVariantSelectorState extends State<ChipVariantSelector> {
                                       isSelected
                                           ? Icons.check_circle_rounded
                                           : Icons.radio_button_unchecked_rounded,
-                                      size: 13,
-                                      color: isSelected
-                                          ? LiquidGlassTheme.accentRiverOlive
-                                          : Colors.white54,
+                                      size: 15,
+                                      color: isSelected ? p.infoBlueText : p.textMuted,
                                     ),
-                                    const SizedBox(width: 7),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         opt.label,
-                                        style: TextStyle(
-                                          color: isSelected
-                                              ? Colors.white
-                                              : LiquidGlassTheme.textSecondary,
-                                          fontSize: 11,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
+                                        style: p.secondary.copyWith(
+                                          color: isSelected ? p.textPrimary : p.textSecondary,
+                                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     Text(
                                       opt.badge,
-                                      style: const TextStyle(
-                                        color: LiquidGlassTheme.accentCyanNav,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: [FontFeature.tabularFigures()],
+                                      style: p.headerLabel.copyWith(
+                                        color: p.textSecondary,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
                                       ),
                                     ),
                                   ],
@@ -205,6 +180,7 @@ class _DisplayProfileSelectorState extends State<DisplayProfileSelector> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final boat = context.watch<BoatProvider>();
     if (boat.hardwareTarget != Esp32HardwareTarget.display4Inch) {
       return const SizedBox.shrink();
@@ -219,52 +195,37 @@ class _DisplayProfileSelectorState extends State<DisplayProfileSelector> {
     final String summary = current == Esp32DisplayProfile.auto
         ? (liveDriver != null ? 'Auto ($liveDriver)' : 'Auto-Detect (I2C Probe)')
         : current.label;
-    final Color accent = current == Esp32DisplayProfile.auto
-        ? LiquidGlassTheme.accentRiverOlive
-        : LiquidGlassTheme.accentCyanNav;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LiquidGlassButton(
-          height: widget.compact ? 36 : 40,
+          height: widget.compact ? 40 : 44,
           borderRadius: BorderRadius.circular(11),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          borderColor: accent.withOpacity(0.75),
-          backgroundColor: accent.withOpacity(0.14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          borderColor: p.rimLightEdge,
+          backgroundColor: p.neutralGreyFill,
           isDisabled: widget.isDisabled,
           tooltip: 'Select 4-inch Display Driver (Auto-Detect or manual hardware board)',
           onTap: () => setState(() => _isExpanded = !_isExpanded),
           child: Row(
             children: [
-              Icon(Icons.tv_rounded, size: 15, color: accent),
-              const SizedBox(width: 7),
-              const Text(
-                '4" Display:',
-                style: TextStyle(
-                  color: LiquidGlassTheme.textSecondary,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              Icon(Icons.tv_rounded, size: 16, color: p.textSecondary),
+              const SizedBox(width: 8),
+              Text('4" Display:', style: p.secondary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   summary,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: widget.compact ? 11 : 11.5,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                  style: p.pill.copyWith(color: p.textPrimary),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               Icon(
                 _isExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                size: 17,
-                color: Colors.white70,
+                size: 18,
+                color: p.textSecondary,
               ),
             ],
           ),
@@ -280,7 +241,7 @@ class _DisplayProfileSelectorState extends State<DisplayProfileSelector> {
                     variant: LiquidGlassVariant.recessedWell,
                     borderRadius: BorderRadius.circular(12),
                     padding: const EdgeInsets.all(6),
-                    accentColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.45),
+                    accentColor: p.rimLightEdge,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: Esp32DisplayProfile.values.map((prof) {
@@ -288,13 +249,11 @@ class _DisplayProfileSelectorState extends State<DisplayProfileSelector> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: LiquidGlassButton(
-                            height: 32,
+                            height: 36,
                             borderRadius: BorderRadius.circular(9),
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             isSelected: isSelected,
-                            activeColor: prof == Esp32DisplayProfile.auto
-                                ? LiquidGlassTheme.accentRiverOlive
-                                : LiquidGlassTheme.accentCyanNav,
+                            activeColor: p.infoBlue,
                             onTap: () {
                               boat.setDisplayProfile(prof);
                               setState(() => _isExpanded = false);
@@ -305,32 +264,25 @@ class _DisplayProfileSelectorState extends State<DisplayProfileSelector> {
                                   isSelected
                                       ? Icons.check_circle_rounded
                                       : Icons.radio_button_unchecked_rounded,
-                                  size: 13,
-                                  color: isSelected
-                                      ? LiquidGlassTheme.accentRiverOlive
-                                      : Colors.white54,
+                                  size: 15,
+                                  color: isSelected ? p.infoBlueText : p.textMuted,
                                 ),
-                                const SizedBox(width: 7),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     prof.label,
-                                    style: TextStyle(
-                                      color: isSelected
-                                          ? Colors.white
-                                          : LiquidGlassTheme.textSecondary,
-                                      fontSize: 11,
-                                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                    style: p.secondary.copyWith(
+                                      color: isSelected ? p.textPrimary : p.textSecondary,
+                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 Text(
                                   prof.badge,
-                                  style: const TextStyle(
-                                    color: LiquidGlassTheme.accentCyanNav,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  style: p.headerLabel.copyWith(
+                                    color: p.textSecondary,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
                                   ),
                                 ),
                               ],
