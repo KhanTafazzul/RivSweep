@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
+import '../theme/rivsweep_theme.dart';
 import '../widgets/glass_control_dock.dart';
 import '../widgets/hud_pills.dart';
 import '../widgets/joystick_pad.dart';
@@ -25,65 +26,69 @@ class _TabletLayoutState extends State<TabletLayout> {
   Widget build(BuildContext context) {
     final boat = context.watch<BoatProvider>();
     final mission = context.watch<MissionProvider>();
+    final p = RivSweepTheme.of(context);
     final topInset = MediaQuery.of(context).padding.top;
 
     return Scaffold(
-      backgroundColor: LiquidGlassTheme.glassCanvasBg,
+      backgroundColor: p.canvasBg,
       body: Stack(
         fit: StackFit.expand,
         children: [
           // 1. Full-Bleed Map Canvas
           Positioned.fill(
             child: RiverMapView(
+              leftClusterInset: 108.0,
               rightClusterInset: _isInspectorOpen ? 356.0 : 16.0,
               bottomClusterInset: 16.0,
             ),
           ),
 
-          // 2. Sliding Glass Safety Alert Banner
+          // 2. Sliding Safety Alert Banner
           HudSafetyAlertBanner(
-            top: topInset + 84,
+            top: topInset + 92,
             left: 96,
             right: _isInspectorOpen ? 360 : 12,
           ),
 
-          // 3. Top Floating Liquid Glass Capsule (Lowered below transparent status bar, non-clipping)
+          // 3. Top Floating Header (H1-H7, 48dp touch targets)
           Positioned(
-            top: topInset + 14,
-            left: 10,
-            right: 10,
-            height: 62,
+            top: topInset + RivSweepTheme.space12,
+            left: RivSweepTheme.space12,
+            right: RivSweepTheme.space12,
+            height: 68,
             child: LiquidGlassLens(
               variant: LiquidGlassVariant.frostedSheet,
               alignment: Alignment.center,
-              borderRadius: LiquidGlassTheme.radiusCapsule,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              borderRadius: RivSweepTheme.borderPanel,
+              padding: const EdgeInsets.symmetric(
+                horizontal: RivSweepTheme.space12,
+                vertical: RivSweepTheme.space8,
+              ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 960;
-                  final row = Row(
+                  return Row(
                     children: [
-                      const HudBrandCluster(compact: true),
-                      const SizedBox(width: 6),
-                      const HudConnectionPill(compact: true),
                       Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                HudTelemetryRow(compact: isCompact),
-                                const SizedBox(width: 4),
-                                const HudMaxLimitPill(compact: true),
-                                const HudAppUpdatePill(compact: true),
-                              ],
-                            ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const HudBrandCluster(compact: true),
+                              const SizedBox(width: RivSweepTheme.space8),
+                              const HudConnectionPill(compact: true),
+                              const SizedBox(width: RivSweepTheme.space8),
+                              HudTelemetryRow(compact: isCompact),
+                              const SizedBox(width: RivSweepTheme.space8),
+                              const HudMaxLimitPill(compact: true),
+                              const HudAppUpdatePill(compact: true),
+                            ],
                           ),
                         ),
                       ),
+                      const SizedBox(width: RivSweepTheme.space8),
                       DynamicRthPill(
                         isRthActive: boat.telemetry.mode == 'RTH',
                         isDisabled: !boat.areDriveControlsEnabled,
@@ -91,7 +96,7 @@ class _TabletLayoutState extends State<TabletLayout> {
                         onTap: () => boat.toggleRth(),
                         compact: true,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: RivSweepTheme.space8),
                       DynamicStopStartPill(
                         isStopped: boat.telemetry.mode == 'STOP',
                         isPaused: mission.missionStatus == MissionStatus.paused,
@@ -103,47 +108,40 @@ class _TabletLayoutState extends State<TabletLayout> {
                       ),
                     ],
                   );
-                  if (constraints.maxWidth < 940) {
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: SizedBox(width: 940, child: row),
-                    );
-                  }
-                  return row;
                 },
               ),
             ),
           ),
 
-          // 4. Floating Left Glass Navigation Rail (4 Domains: DRIVE | MISSION | LOGS | FIRMWARE)
+          // 4. Floating Left Navigation Rail (4 Domains: DRIVE | MISSION | LOGS | FIRMWARE)
           Positioned(
-            left: 10,
-            top: topInset + 86,
-            bottom: 20,
-            width: 76,
+            left: RivSweepTheme.space12,
+            top: topInset + 92,
+            bottom: RivSweepTheme.space16,
+            width: 84,
             child: LiquidGlassLens(
               variant: LiquidGlassVariant.frostedSheet,
-              borderRadius: BorderRadius.circular(24),
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              borderRadius: RivSweepTheme.borderPanel,
+              padding: const EdgeInsets.symmetric(vertical: RivSweepTheme.space12),
               child: Column(
                 children: [
-                  _navRailItem(0, Icons.gamepad_outlined, 'DRIVE'),
-                  const SizedBox(height: 10),
-                  _navRailItem(1, Icons.alt_route_rounded, 'MISSION'),
-                  const SizedBox(height: 10),
-                  _navRailItem(2, Icons.analytics_outlined, 'LOGS'),
-                  const SizedBox(height: 10),
-                  _navRailItem(3, Icons.memory_rounded, 'FIRMWARE'),
+                  _navRailItem(0, Icons.gamepad_outlined, 'Drive'),
+                  const SizedBox(height: RivSweepTheme.space8),
+                  _navRailItem(1, Icons.alt_route_rounded, 'Mission'),
+                  const SizedBox(height: RivSweepTheme.space8),
+                  _navRailItem(2, Icons.analytics_outlined, 'Logs'),
+                  const SizedBox(height: RivSweepTheme.space8),
+                  _navRailItem(3, Icons.memory_rounded, 'Firmware'),
                   const Spacer(),
                   LiquidGlassOrb(
-                    size: 42,
-                    accentColor: LiquidGlassTheme.accentRiverOlive,
-                    tooltip: _isInspectorOpen ? 'Collapse Inspector' : 'Expand Inspector',
+                    size: RivSweepTheme.minTouchTarget,
+                    accentColor: p.infoBlue,
+                    semanticLabel: _isInspectorOpen ? 'Collapse inspector' : 'Expand inspector',
+                    tooltip: _isInspectorOpen ? 'Collapse inspector' : 'Expand inspector',
                     onTap: () => setState(() => _isInspectorOpen = !_isInspectorOpen),
                     child: Icon(
                       _isInspectorOpen ? Icons.last_page : Icons.first_page,
-                      color: LiquidGlassTheme.accentRiverOlive,
+                      color: p.infoBlue,
                       size: 20,
                     ),
                   ),
@@ -152,39 +150,23 @@ class _TabletLayoutState extends State<TabletLayout> {
             ),
           ),
 
-          // 5. Collapsible Floating Right Glass Inspector (Width 340px)
+          // 5. Collapsible Floating Right Glass Inspector (Width 344px)
           AnimatedPositioned(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            top: topInset + 86,
-            bottom: 16,
-            right: _isInspectorOpen ? 10 : -350,
-            width: 340,
+            duration: RivSweepTheme.regularDuration,
+            curve: RivSweepTheme.easeOut,
+            top: topInset + 92,
+            bottom: RivSweepTheme.space16,
+            right: _isInspectorOpen ? RivSweepTheme.space12 : -360,
+            width: 344,
             child: LiquidGlassLens(
               variant: LiquidGlassVariant.frostedSheet,
               borderRadius: LiquidGlassTheme.radiusOuterPanel,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    child: GlassControlDock(
-                      selectedTab: _selectedTab,
-                      onTabChanged: (idx) => setState(() => _selectedTab = idx),
-                      showSegmentedHeader: true,
-                      compact: true,
-                    ),
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: LiquidGlassOrb(
-                      size: 28,
-                      tooltip: 'Close Inspector',
-                      onTap: () => setState(() => _isInspectorOpen = false),
-                      child: const Icon(Icons.close, size: 15, color: LiquidGlassTheme.textSecondary),
-                    ),
-                  ),
-                ],
+              child: GlassControlDock(
+                selectedTab: _selectedTab,
+                onTabChanged: (idx) => setState(() => _selectedTab = idx),
+                onCloseInspector: () => setState(() => _isInspectorOpen = false),
+                showSegmentedHeader: true,
+                compact: true,
               ),
             ),
           ),
@@ -211,9 +193,9 @@ class _TabletLayoutState extends State<TabletLayout> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   LiquidGlassButton(
-                    borderRadius: BorderRadius.circular(16),
-                    activeColor: LiquidGlassTheme.accentRiverOlive,
-                    isSelected: boat.telemetry.conveyor != 0,
+                    borderRadius: RivSweepTheme.borderCard,
+                    activeColor: p.safeGreen,
+                    isSelected: boat.areDriveControlsEnabled && boat.telemetry.conveyor != 0,
                     isDisabled: !boat.areDriveControlsEnabled,
                     tooltip: boat.areDriveControlsEnabled
                         ? 'Cycle conveyor (Forward / Stop conveyor / Reverse)'
@@ -222,36 +204,39 @@ class _TabletLayoutState extends State<TabletLayout> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.cleaning_services_outlined, size: 15, color: LiquidGlassTheme.accentRiverOlive),
-                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.cleaning_services_outlined,
+                          size: 16,
+                          color: boat.areDriveControlsEnabled && boat.telemetry.conveyor != 0
+                              ? p.safeGreen
+                              : p.neutralGrey,
+                        ),
+                        const SizedBox(width: RivSweepTheme.space8),
                         Text(
                           boat.telemetry.conveyor == 1
-                              ? 'CONVEYOR: FWD'
-                              : (boat.telemetry.conveyor == -1 ? 'CONVEYOR: REV' : 'Stop conveyor'),
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.white),
+                              ? 'Conveyor: Fwd'
+                              : (boat.telemetry.conveyor == -1 ? 'Conveyor: Rev' : 'Stop conveyor'),
+                          style: p.button.copyWith(fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: RivSweepTheme.space8),
                   if (boat.telemetry.mode == 'ANCHOR')
                     LiquidGlassHoldButton(
-                      borderRadius: BorderRadius.circular(16),
-                      accentColor: LiquidGlassTheme.accentAmberWarn,
+                      borderRadius: RivSweepTheme.borderCard,
+                      accentColor: p.warnAmber,
                       isDisabled: !boat.areDriveControlsEnabled,
                       tooltip: boat.areDriveControlsEnabled
-                          ? 'Hold 1.5s to RELEASE ANCHOR'
+                          ? 'Hold 1.5s to release anchor'
                           : (boat.controlDisabledReason ?? 'Not connected'),
                       onConfirmed: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
-                          SizedBox(width: 6),
-                          Text(
-                            'HOLD TO RELEASE ANCHOR',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
-                          ),
+                          Icon(Icons.anchor, size: 16, color: p.warnAmber),
+                          const SizedBox(width: RivSweepTheme.space8),
+                          Text('Release anchor', style: p.button.copyWith(fontSize: 13)),
                         ],
                       ),
                     )
@@ -259,20 +244,17 @@ class _TabletLayoutState extends State<TabletLayout> {
                     LiquidGlassButton(
                       onTap: boat.areDriveControlsEnabled ? () => boat.toggleAnchor() : null,
                       isDisabled: !boat.areDriveControlsEnabled,
-                      borderRadius: BorderRadius.circular(16),
-                      activeColor: LiquidGlassTheme.accentAmberWarn,
+                      borderRadius: RivSweepTheme.borderCard,
+                      activeColor: p.warnAmber,
                       tooltip: boat.areDriveControlsEnabled
                           ? 'Engage anchor hold'
                           : (boat.controlDisabledReason ?? 'Not connected'),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.anchor, size: 16, color: LiquidGlassTheme.accentAmberWarn),
-                          SizedBox(width: 6),
-                          Text(
-                            'ANCHOR HOLD',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: Colors.white),
-                          ),
+                          Icon(Icons.anchor, size: 16, color: p.warnAmber),
+                          const SizedBox(width: RivSweepTheme.space8),
+                          Text('Anchor', style: p.button.copyWith(fontSize: 13)),
                         ],
                       ),
                     ),
@@ -286,14 +268,18 @@ class _TabletLayoutState extends State<TabletLayout> {
   }
 
   Widget _navRailItem(int index, IconData icon, String label) {
+    final p = RivSweepTheme.of(context);
     final isSelected = _selectedTab == index && _isInspectorOpen;
     return LiquidGlassButton(
-      width: 62,
-      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-      borderRadius: BorderRadius.circular(14),
+      width: 68,
+      padding: const EdgeInsets.symmetric(
+        vertical: RivSweepTheme.space8,
+        horizontal: RivSweepTheme.space4,
+      ),
+      borderRadius: RivSweepTheme.borderCard,
       isSelected: isSelected,
-      activeColor: LiquidGlassTheme.accentRiverOlive,
-      tooltip: '$label Panel',
+      activeColor: p.infoBlue,
+      tooltip: '$label panel',
       onTap: () {
         HapticFeedback.lightImpact();
         setState(() {
@@ -307,17 +293,16 @@ class _TabletLayoutState extends State<TabletLayout> {
           Icon(
             icon,
             size: 20,
-            color: isSelected ? LiquidGlassTheme.accentRiverOlive : LiquidGlassTheme.textSecondary,
+            color: isSelected ? p.infoBlue : p.textSecondary,
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: RivSweepTheme.space4),
           Text(
             label,
             overflow: TextOverflow.ellipsis,
             maxLines: 1,
-            style: TextStyle(
-              fontSize: 8.5,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-              color: isSelected ? Colors.white : LiquidGlassTheme.textSecondary,
+            style: p.headerLabel.copyWith(
+              color: isSelected ? p.infoBlueText : p.textSecondary,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
         ],
