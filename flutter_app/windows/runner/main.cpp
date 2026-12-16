@@ -21,12 +21,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+  bool has_impeller_arg = false;
+  for (const auto& arg : command_line_arguments) {
+    if (arg.find("impeller") != std::string::npos) {
+      has_impeller_arg = true;
+      break;
+    }
+  }
+  if (!has_impeller_arg) {
+    command_line_arguments.push_back("--enable-impeller=true");
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
-  Win32Window::Size splash_size(460, 300);
-  if (!window.CreateBorderlessSplash(L"RivSweep GCS", splash_size)) {
+  Win32Window::Size main_size(1280, 760);
+  if (!window.CreateCenteredMainWindow(L"RivSweep GCS", main_size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

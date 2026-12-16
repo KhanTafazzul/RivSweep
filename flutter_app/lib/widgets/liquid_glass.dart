@@ -1,7 +1,14 @@
 import 'dart:async';
-import 'dart:ui';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
+
+import '../theme/rivsweep_theme.dart';
 
 // ====================================================================
 // 1. WATER-DROPLET APPLE LIQUID GLASS THEME & TOKENS
@@ -20,139 +27,537 @@ enum LiquidGlassKind {
 }
 
 class LiquidGlassTheme {
-  // Deep Midnight River Backdrop & Clear Water-Droplet Glass Tints
-  static const Color glassCanvasBg = Color(0xFF060B12);
-  static const Color glassBackdropGlow = Color(0xFF0D1F2D);
-  static const Color glassSmokedDark = Color(0x160A131F); // ~8.5% ultra-clear crystal tint
-  static const Color glassCrystalOrb = Color(0x1CFFFFFF); // 11% crisp water-droplet white
-  static const Color glassRecessedWell = Color(0x0BFFFFFF); // 4.3% clear recessed lens
-  static const Color glassFrostedLight = Color(0x88F8FAFC);
-  static const Color glassSurfacePrimary = Color(0x160A131F);
-  static const Color glassSurfaceElevated = Color(0x28FFFFFF);
+  // Single-source forwarding to RivSweepTheme / RivSweepPalette (T0.1 - T0.7)
+  static const Color glassCanvasBg = Color(0xFF080C12);
+  static const Color glassBackdropGlow = Color(0xFF0D131D);
+  static const Color glassSmokedDark = Color(0x14070D16); // ~8% clear water-droplet crystal tint
+  static const Color glassCrystalOrb = Color(0x12FFFFFF); // ~7% optical droplet tint
+  static const Color glassRecessedWell = Color(0x140A121E); // ~8% clear recessed glass
+  static const Color glassFrostedLight = Color(0x6AF4F7FB);
+  static const Color glassSurfacePrimary = Color(0x14070D16);
+  static const Color glassSurfaceElevated = Color(0x28142236);
 
-  // Unified Apple System Accent Colors
-  static const Color accentRiverOlive = Color(0xFF30D158); // Connected / Active / Cleaned
-  static const Color accentRiverOliveDark = Color(0xFF28B84D);
-  static const Color accentCyanNav = Color(0xFF38BDF8); // Sky Cyan (Navigation / RTH / Home)
-  static const Color accentAmberWarn = Color(0xFFFF9F0A); // System Amber (100m Limit / Anchor / Warning)
-  static const Color accentCoralDanger = Color(0xFFFF453A); // System Red (Emergency STOP / Breach)
-  static const Color accentDemoPurple = Color(0xFFBF5AF2); // Demo preview purple
+  // Strict 5-Color Semantics (T0.4)
+  static const Color accentRiverOlive = Color(0xFF22C55E); // Green: safe/active
+  static const Color accentRiverOliveDark = Color(0xFF15803D);
+  static const Color accentCyanNav = Color(0xFF38BDF8); // Blue: selection/info
+  static const Color accentAmberWarn = Color(0xFFF59E0B); // Amber: warning/action
+  static const Color accentCoralDanger = Color(0xFFEF4444); // Red: fault/E-STOP only
 
-  // Text Colors (Sunlit High-Contrast tuned — Part G5)
-  static const Color textPrimary = Color(0xFFF8FAFC);
-  static const Color textSecondary = Color(0xFFE2E8F0);
-  static const Color textMuted = Color(0xFFB6C3D4);
-  static const Color textLightMode = Color(0xFF0F172A);
+  // Text Colors (T0.4, T0.6 & >= 4.5:1 outdoor legibility)
+  static const Color textPrimary = Color(0xFFF1F5F9);
+  static const Color textSecondary = Color(0xFFCBD5E1);
+  static const Color textMuted = Color(0xFF94A3B8);
+  static const Color textLightMode = Color(0xFF0B1220);
 
-  // Crisp Text Shadows for Legibility Over Translucent Water/Tiles
   static const List<Shadow> glassTextShadow = [
-    Shadow(color: Color(0xAA000000), blurRadius: 4, offset: Offset(0, 1)),
+    Shadow(color: Color(0x88060A10), blurRadius: 3, offset: Offset(0, 1)),
   ];
 
-  // Glossy Wet Specular Sheen Gradient (zero dark muddiness)
-  static const LinearGradient glassSheenGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      Color(0x40FFFFFF), // crisp wet top-left catchlight
-      Color(0x14FFFFFF), // luminous crystal mid-plane
-      Color(0x05FFFFFF), // crystal clear center-right
-      Color(0x1CFFFFFF), // subtle bottom-right caustic bounce
-    ],
-    stops: [0.0, 0.34, 0.68, 1.0],
-  );
+  static const BorderRadius radiusOuterPanel = RivSweepTheme.borderPanel;
+  static const BorderRadius radiusInnerCard = RivSweepTheme.borderCard;
+  static const BorderRadius radiusCapsule = RivSweepTheme.borderPill;
 
-  // Prismatic Specular Rim Gradient
-  static const LinearGradient specularRimGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      Color(0xE8FFFFFF), // 91% white specular top-left arc
-      Color(0x667DD3FC), // luminous sky-cyan refraction bounce
-      Color(0xA6FFFFFF), // 65% white bottom-right caustic bounce
-    ],
-    stops: [0.0, 0.5, 1.0],
-  );
-
-  // Concentric Squircle Radii
-  static const BorderRadius radiusOuterPanel = BorderRadius.all(Radius.circular(26));
-  static const BorderRadius radiusInnerCard = BorderRadius.all(Radius.circular(16));
-  static const BorderRadius radiusCapsule = BorderRadius.all(Radius.circular(999));
-
-  // Soft Ambient Contact Shadow
-  static List<BoxShadow> get ambientShadow => [
-        const BoxShadow(
-          color: Color(0x48000000),
-          blurRadius: 28.0,
-          spreadRadius: 0.0,
-          offset: Offset(0, 10),
-        ),
+  static List<BoxShadow> get ambientShadow => const [
         BoxShadow(
-          color: Colors.white.withOpacity(0.06),
-          blurRadius: 1.5,
-          spreadRadius: 0.3,
+          color: Color(0x3D000000),
+          blurRadius: 16.0,
+          spreadRadius: 0.0,
+          offset: Offset(0, 6),
         ),
       ];
 
-  // Typography Scale (Tabular Figures for all numbers)
+  // Typography Scale forwarded to RivSweepPalette.dark (T0.3 & T0.6: min 12px)
   static const TextStyle appTitle = TextStyle(
-    fontSize: 15.5,
-    fontWeight: FontWeight.w700,
-    letterSpacing: -0.3,
+    fontFamily: 'Inter',
+    fontSize: 20,
+    fontWeight: FontWeight.w600,
     color: textPrimary,
-    shadows: glassTextShadow,
+    height: 1.25,
   );
-
   static const TextStyle sectionHeader = TextStyle(
-    fontSize: 10.5,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 1.0,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFamily: 'Inter',
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.72,
     color: textSecondary,
-    shadows: glassTextShadow,
+    height: 1.2,
   );
-
   static const TextStyle cardTitle = TextStyle(
-    fontSize: 13.0,
-    fontWeight: FontWeight.w700,
-    letterSpacing: -0.1,
+    fontFamily: 'Inter',
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
     color: textPrimary,
-    shadows: glassTextShadow,
+    height: 1.4,
   );
-
   static const TextStyle body = TextStyle(
-    fontSize: 12.0,
+    fontFamily: 'Inter',
+    fontSize: 14,
     fontWeight: FontWeight.w400,
-    height: 1.35,
-    color: textSecondary,
+    color: textPrimary,
+    height: 1.45,
   );
-
   static const TextStyle buttonLabel = TextStyle(
-    fontSize: 12.5,
+    fontFamily: 'Inter',
+    fontSize: 15,
     fontWeight: FontWeight.w600,
-    letterSpacing: 0.2,
-    fontFeatures: [FontFeature.tabularFigures()],
     color: textPrimary,
-    shadows: glassTextShadow,
+    height: 1.2,
   );
-
   static const TextStyle telemetryReadout = TextStyle(
-    fontSize: 12.5,
-    fontWeight: FontWeight.w600,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFamily: 'JetBrainsMono',
+    fontSize: 16,
+    fontWeight: FontWeight.w500,
     color: textPrimary,
-    shadows: glassTextShadow,
+    fontFeatures: [FontFeature.tabularFigures()],
+    height: 1.2,
   );
 
-  // Emil Kowalski Spring Motion Tokens
-  static const Curve springCurve = Curves.easeOutCubic;
-  static const Duration fastMotion = Duration(milliseconds: 140);
-  static const Duration regularMotion = Duration(milliseconds: 220);
+  static const Curve springCurve = RivSweepTheme.easeOut;
+  static const Duration fastMotion = RivSweepTheme.fastDuration;
+  static const Duration regularMotion = RivSweepTheme.regularDuration;
 }
 
 // ====================================================================
 // 2. LIQUID GLASS SCOPE (PREVENTS NESTED BACKDROP FILTER STALLS)
 // ====================================================================
+
+class GlassBackdropFrame {
+  final ui.Image image;
+  final RenderBox hostBox;
+  final Size logicalSize;
+
+  const GlassBackdropFrame({
+    required this.image,
+    required this.hostBox,
+    required this.logicalSize,
+  });
+}
+
+class GlassBackdropRegistry {
+  GlassBackdropRegistry._();
+  static final GlassBackdropRegistry instance = GlassBackdropRegistry._();
+
+  final ValueNotifier<GlassBackdropFrame?> frameNotifier =
+      ValueNotifier<GlassBackdropFrame?>(null);
+
+  ui.FragmentProgram? _cachedProgram;
+  bool _programLoading = false;
+  void Function({bool settleTiles})? _captureRequester;
+
+  ui.FragmentProgram? get program => _cachedProgram;
+
+  void requestCapture({bool settleTiles = false}) {
+    _captureRequester?.call(settleTiles: settleTiles);
+  }
+
+  void ensureProgramLoaded() {
+    if (_cachedProgram != null || _programLoading) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _programLoading = true;
+    ui.FragmentProgram.fromAsset('assets/shaders/apple_liquid_glass.frag').then((p) {
+      _cachedProgram = p;
+      // Trigger repaint across attached refractive lenses once shader finishes compiling.
+      final cur = frameNotifier.value;
+      if (cur != null) {
+        frameNotifier.value = GlassBackdropFrame(
+          image: cur.image,
+          hostBox: cur.hostBox,
+          logicalSize: cur.logicalSize,
+        );
+      }
+    }).catchError((_) {
+      _programLoading = false;
+    });
+  }
+}
+
+/// Captures the background scene (`RiverMapView`) cleanly whenever its subtree paints
+/// so floating Liquid Glass sheets & orbs perform real GPU optical refraction on both
+/// Windows Desktop (Skia) and Android (Impeller).
+class GlassBackdropHost extends StatefulWidget {
+  final Widget background;
+  final Widget overlay;
+
+  const GlassBackdropHost({
+    super.key,
+    required this.background,
+    required this.overlay,
+  });
+
+  @override
+  State<GlassBackdropHost> createState() => _GlassBackdropHostState();
+}
+
+class _GlassBackdropHostState extends State<GlassBackdropHost> {
+  final GlobalKey _boundaryKey = GlobalKey();
+  bool _captureScheduled = false;
+  bool _disposed = false;
+  GlassBackdropFrame? _ownedFrame;
+  Timer? _settleTimer1;
+  Timer? _settleTimer2;
+  Timer? _startupSettle1;
+  Timer? _startupSettle2;
+
+  @override
+  void initState() {
+    super.initState();
+    GlassBackdropRegistry.instance.ensureProgramLoaded();
+    GlassBackdropRegistry.instance._captureRequester = _requestCaptureFromExternal;
+    _scheduleCapture();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      // Catch initial network tile arrivals shortly after mount.
+      _startupSettle1 = Timer(const Duration(milliseconds: 500), _scheduleCapture);
+      _startupSettle2 = Timer(const Duration(milliseconds: 1400), _scheduleCapture);
+    }
+  }
+
+  void _requestCaptureFromExternal({bool settleTiles = false}) {
+    _scheduleCapture();
+    if (settleTiles && !Platform.environment.containsKey('FLUTTER_TEST')) {
+      _settleTimer1?.cancel();
+      _settleTimer2?.cancel();
+      _settleTimer1 = Timer(const Duration(milliseconds: 300), _scheduleCapture);
+      _settleTimer2 = Timer(const Duration(milliseconds: 850), _scheduleCapture);
+    }
+  }
+
+  void _scheduleCapture() {
+    if (_disposed || _captureScheduled) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _captureScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _captureScheduled = false;
+      if (_disposed || !mounted) return;
+      _captureNow();
+    });
+  }
+
+  void _captureNow() {
+    final ctx = _boundaryKey.currentContext;
+    if (ctx == null) return;
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderRepaintBoundary || !ro.attached || !ro.hasSize) return;
+    if (ro.size.isEmpty) return;
+
+    ui.Image? captured;
+    try {
+      captured = ro.toImageSync(pixelRatio: 0.75);
+    } catch (_) {
+      return;
+    }
+
+    final prev = _ownedFrame;
+    final next = GlassBackdropFrame(
+      image: captured,
+      hostBox: ro,
+      logicalSize: ro.size,
+    );
+    _ownedFrame = next;
+    GlassBackdropRegistry.instance.frameNotifier.value = next;
+
+    if (prev != null && prev.image != captured) {
+      // Wait 2 frames before releasing the previous GPU texture cleanly.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          prev.image.dispose();
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _settleTimer1?.cancel();
+    _settleTimer2?.cancel();
+    _startupSettle1?.cancel();
+    _startupSettle2?.cancel();
+    if (GlassBackdropRegistry.instance._captureRequester == _requestCaptureFromExternal) {
+      GlassBackdropRegistry.instance._captureRequester = null;
+    }
+    final owned = _ownedFrame;
+    _ownedFrame = null;
+    if (owned != null &&
+        GlassBackdropRegistry.instance.frameNotifier.value?.image == owned.image) {
+      GlassBackdropRegistry.instance.frameNotifier.value = null;
+    }
+    if (owned != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        owned.image.dispose();
+      });
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          key: _boundaryKey,
+          child: _BackdropPaintSpy(
+            onPainted: _scheduleCapture,
+            child: widget.background,
+          ),
+        ),
+        Positioned.fill(child: widget.overlay),
+      ],
+    );
+  }
+}
+
+class _BackdropPaintSpy extends SingleChildRenderObjectWidget {
+  final VoidCallback onPainted;
+
+  const _BackdropPaintSpy({
+    required this.onPainted,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBackdropPaintSpy(onPainted);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderBackdropPaintSpy renderObject,
+  ) {
+    renderObject.onPainted = onPainted;
+  }
+}
+
+class _RenderBackdropPaintSpy extends RenderProxyBox {
+  VoidCallback onPainted;
+
+  _RenderBackdropPaintSpy(this.onPainted);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    onPainted();
+  }
+}
+
+class _RefractiveGlassSurface extends SingleChildRenderObjectWidget {
+  final BorderRadius borderRadius;
+  final Color tintColor;
+  final double centerRefractPx;
+  final double borderRefractPx;
+  final double dispersion;
+  final double blurPx;
+  final double lightIntensity;
+  final double ambientStrength;
+  final bool highBrightness;
+
+  const _RefractiveGlassSurface({
+    required this.borderRadius,
+    required this.tintColor,
+    required this.centerRefractPx,
+    required this.borderRefractPx,
+    required this.dispersion,
+    required this.blurPx,
+    required this.lightIntensity,
+    required this.ambientStrength,
+    required this.highBrightness,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderRefractiveGlassSurface(
+        borderRadius: borderRadius,
+        tintColor: tintColor,
+        centerRefractPx: centerRefractPx,
+        borderRefractPx: borderRefractPx,
+        dispersion: dispersion,
+        blurPx: blurPx,
+        lightIntensity: lightIntensity,
+        ambientStrength: ambientStrength,
+        highBrightness: highBrightness,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderRefractiveGlassSurface renderObject,
+  ) {
+    renderObject
+      ..borderRadius = borderRadius
+      ..tintColor = tintColor
+      ..centerRefractPx = centerRefractPx
+      ..borderRefractPx = borderRefractPx
+      ..dispersion = dispersion
+      ..blurPx = blurPx
+      ..lightIntensity = lightIntensity
+      ..ambientStrength = ambientStrength
+      ..highBrightness = highBrightness;
+  }
+}
+
+class _RenderRefractiveGlassSurface extends RenderProxyBox {
+  _RenderRefractiveGlassSurface({
+    required BorderRadius borderRadius,
+    required Color tintColor,
+    required double centerRefractPx,
+    required double borderRefractPx,
+    required double dispersion,
+    required double blurPx,
+    required double lightIntensity,
+    required double ambientStrength,
+    required bool highBrightness,
+  })  : _borderRadius = borderRadius,
+        _tintColor = tintColor,
+        _centerRefractPx = centerRefractPx,
+        _borderRefractPx = borderRefractPx,
+        _dispersion = dispersion,
+        _blurPx = blurPx,
+        _lightIntensity = lightIntensity,
+        _ambientStrength = ambientStrength,
+        _highBrightness = highBrightness;
+
+  BorderRadius _borderRadius;
+  set borderRadius(BorderRadius v) {
+    if (_borderRadius == v) return;
+    _borderRadius = v;
+    markNeedsPaint();
+  }
+
+  Color _tintColor;
+  set tintColor(Color v) {
+    if (_tintColor == v) return;
+    _tintColor = v;
+    markNeedsPaint();
+  }
+
+  double _centerRefractPx;
+  set centerRefractPx(double v) {
+    if (_centerRefractPx == v) return;
+    _centerRefractPx = v;
+    markNeedsPaint();
+  }
+
+  double _borderRefractPx;
+  set borderRefractPx(double v) {
+    if (_borderRefractPx == v) return;
+    _borderRefractPx = v;
+    markNeedsPaint();
+  }
+
+  double _dispersion;
+  set dispersion(double v) {
+    if (_dispersion == v) return;
+    _dispersion = v;
+    markNeedsPaint();
+  }
+
+  double _blurPx;
+  set blurPx(double v) {
+    if (_blurPx == v) return;
+    _blurPx = v;
+    markNeedsPaint();
+  }
+
+  double _lightIntensity;
+  set lightIntensity(double v) {
+    if (_lightIntensity == v) return;
+    _lightIntensity = v;
+    markNeedsPaint();
+  }
+
+  double _ambientStrength;
+  set ambientStrength(double v) {
+    if (_ambientStrength == v) return;
+    _ambientStrength = v;
+    markNeedsPaint();
+  }
+
+  bool _highBrightness;
+  set highBrightness(bool v) {
+    if (_highBrightness == v) return;
+    _highBrightness = v;
+    markNeedsPaint();
+  }
+
+  ui.FragmentShader? _shader;
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    GlassBackdropRegistry.instance.frameNotifier.addListener(_onBackdropChanged);
+  }
+
+  @override
+  void detach() {
+    GlassBackdropRegistry.instance.frameNotifier.removeListener(_onBackdropChanged);
+    _shader?.dispose();
+    _shader = null;
+    super.detach();
+  }
+
+  void _onBackdropChanged() {
+    if (attached) markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!hasSize || size.isEmpty) return;
+
+    final frame = GlassBackdropRegistry.instance.frameNotifier.value;
+    final program = GlassBackdropRegistry.instance.program;
+
+    if (frame != null &&
+        program != null &&
+        frame.hostBox.attached &&
+        frame.hostBox.hasSize) {
+      Offset originInHost;
+      try {
+        // Handles Overlay dialogs & nested layouts via root global coordinate delta cleanly.
+        final hostGlobal = frame.hostBox.localToGlobal(Offset.zero);
+        final myGlobal = localToGlobal(Offset.zero);
+        originInHost = myGlobal - hostGlobal;
+      } catch (_) {
+        originInHost = Offset.zero;
+      }
+
+      final shader = _shader ??= program.fragmentShader();
+      shader
+        ..setFloat(0, frame.logicalSize.width)
+        ..setFloat(1, frame.logicalSize.height)
+        ..setFloat(2, originInHost.dx)
+        ..setFloat(3, originInHost.dy)
+        ..setFloat(4, size.width)
+        ..setFloat(5, size.height)
+        ..setFloat(6, _tintColor.r)
+        ..setFloat(7, _tintColor.g)
+        ..setFloat(8, _tintColor.b)
+        ..setFloat(9, _tintColor.a)
+        ..setFloat(10, _borderRadius.topLeft.x.clamp(6.0, 999.0))
+        ..setFloat(11, _centerRefractPx)
+        ..setFloat(12, _borderRefractPx)
+        ..setFloat(13, _dispersion)
+        ..setFloat(14, _blurPx)
+        ..setFloat(15, _lightIntensity)
+        ..setFloat(16, _ambientStrength)
+        ..setFloat(17, _highBrightness ? 1.0 : 0.0)
+        ..setImageSampler(0, frame.image);
+
+      context.canvas.drawRect(offset & size, Paint()..shader = shader);
+      super.paint(context, offset);
+      return;
+    }
+
+    // Fallback during Frame 0 before texture capture completes or in headless tests:
+    final rrect = _borderRadius.toRRect(offset & size);
+    context.canvas.drawRRect(rrect, Paint()..color = _tintColor);
+    super.paint(context, offset);
+  }
+}
 
 class LiquidGlassScope extends InheritedWidget {
   final bool hasParentBlur;
@@ -174,20 +579,26 @@ class LiquidGlassScope extends InheritedWidget {
 }
 
 // ====================================================================
-// 3. 4-LAYER WATER-DROPLET OPTICAL RIM PAINTER
+// 3. CLEAN SEMANTIC / MICRO-HAIRLINE RIM PAINTER (NO WHITE/BLUE LINES)
 // ====================================================================
 
 class LiquidGlassRimPainter extends CustomPainter {
   final BorderRadius borderRadius;
   final Color? accentColor;
+  final Color edgeColor;
+  final Color topHighlightColor;
   final double borderWidth;
   final bool isPressed;
+  final bool highBrightness;
 
   LiquidGlassRimPainter({
     required this.borderRadius,
     this.accentColor,
-    this.borderWidth = 1.1,
+    this.edgeColor = const Color(0x24FFFFFF),
+    this.topHighlightColor = const Color(0x45FFFFFF),
+    this.borderWidth = 1.25,
     this.isPressed = false,
+    this.highBrightness = false,
   });
 
   @override
@@ -196,65 +607,38 @@ class LiquidGlassRimPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final rrect = borderRadius.toRRect(rect);
 
-    // Layer 1: 0.75px Subtle Outer Contrast Hairline (keeps clear glass distinct over bright map tiles)
-    final outerHairline = Paint()
-      ..color = Colors.black.withOpacity(0.28)
+    if (accentColor != null) {
+      final semanticPaint = Paint()
+        ..color = accentColor!.withOpacity(isPressed ? 0.92 : 0.78)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = borderWidth.clamp(1.25, 2.0);
+      canvas.drawRRect(rrect.deflate(borderWidth / 2), semanticPaint);
+      return;
+    }
+
+    // Ultra-subtle neutral micro-hairline only when no optical shader accent is active
+    final subtleEdge = Paint()
+      ..color = highBrightness
+          ? const Color(0x140F172A)
+          : const Color(0x16FFFFFF)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.75;
-    canvas.drawRRect(rrect.deflate(0.35), outerHairline);
-
-    // Layer 2 & 3: Glossy Top-Left Specular Arc + Bottom-Right Caustic Bounce
-    final topLeftOpacity = isPressed ? 0.96 : 0.90;
-    final bottomRightColor = accentColor != null
-        ? Color.lerp(Colors.white.withOpacity(0.68), accentColor!, 0.48)!
-        : const Color(0xA8FFFFFF);
-
-    final rimGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        Colors.white.withOpacity(topLeftOpacity),
-        accentColor?.withOpacity(0.62) ?? const Color(0x667DD3FC),
-        bottomRightColor,
-      ],
-      stops: const [0.0, 0.45, 1.0],
-    );
-
-    final rimPaint = Paint()
-      ..shader = rimGradient.createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = borderWidth;
-    canvas.drawRRect(rrect.deflate(borderWidth / 2 + 0.35), rimPaint);
-
-    // Layer 4: Tight Edge Top-Edge Wet Catchlight (stays cleanly on the perimeter)
-    final innerRect = rrect.deflate(1.0);
-    if (innerRect.width > 4 && innerRect.height > 4) {
-      final innerHighlight = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withOpacity(isPressed ? 0.50 : 0.34),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.28],
-        ).createShader(rect)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.75;
-      canvas.drawRRect(innerRect, innerHighlight);
-    }
+    canvas.drawRRect(rrect.deflate(0.4), subtleEdge);
   }
 
   @override
   bool shouldRepaint(LiquidGlassRimPainter oldDelegate) =>
       oldDelegate.borderRadius != borderRadius ||
       oldDelegate.accentColor != accentColor ||
+      oldDelegate.edgeColor != edgeColor ||
+      oldDelegate.topHighlightColor != topHighlightColor ||
       oldDelegate.borderWidth != borderWidth ||
-      oldDelegate.isPressed != isPressed;
+      oldDelegate.isPressed != isPressed ||
+      oldDelegate.highBrightness != highBrightness;
 }
 
 // ====================================================================
-// 4. WATER-DROPLET LIQUID GLASS LENS & SURFACE
+// 4. APPLE OPTICAL LIQUID GLASS LENS & SURFACE (liquid_glass_renderer)
 // ====================================================================
 
 class LiquidGlassLens extends StatelessWidget {
@@ -273,6 +657,7 @@ class LiquidGlassLens extends StatelessWidget {
   final bool isPressed;
   final Clip clipBehavior;
   final AlignmentGeometry? alignment;
+  final bool useGroupedLayer;
 
   const LiquidGlassLens({
     super.key,
@@ -286,34 +671,42 @@ class LiquidGlassLens extends StatelessWidget {
     this.tintColor,
     this.accentColor,
     this.customBlur,
-    this.borderWidth = 1.1,
+    this.borderWidth = 1.25,
     this.boxShadow,
     this.isPressed = false,
     this.clipBehavior = Clip.antiAlias,
     this.alignment,
+    this.useGroupedLayer = false,
   });
 
   double _resolveBlur() {
-    if (customBlur != null) return customBlur!;
+    if (customBlur != null) {
+      // Keep optical clarity crisp even when callers pass legacy blur sigmas.
+      return customBlur! > 4.0
+          ? (variant == LiquidGlassVariant.crystalOrb
+              ? RivSweepTheme.blurOrb
+              : RivSweepTheme.blurPanel)
+          : customBlur!;
+    }
     switch (variant) {
       case LiquidGlassVariant.crystalOrb:
-        return 6.0;
+        return RivSweepTheme.blurOrb;
       case LiquidGlassVariant.frostedSheet:
-        return 12.0;
+        return RivSweepTheme.blurPanel;
       case LiquidGlassVariant.recessedWell:
         return 0.0;
     }
   }
 
-  Color _resolveTint() {
+  Color _resolveTint(RivSweepPalette p) {
     if (tintColor != null) return tintColor!;
     switch (variant) {
       case LiquidGlassVariant.crystalOrb:
-        return LiquidGlassTheme.glassCrystalOrb;
+        return p.highBrightness ? const Color(0x38FFFFFF) : const Color(0x14FFFFFF);
       case LiquidGlassVariant.frostedSheet:
-        return LiquidGlassTheme.glassSmokedDark;
+        return p.panelSurface;
       case LiquidGlassVariant.recessedWell:
-        return LiquidGlassTheme.glassRecessedWell;
+        return p.cardSurface;
     }
   }
 
@@ -321,81 +714,159 @@ class LiquidGlassLens extends StatelessWidget {
     if (borderRadius != null) return borderRadius!;
     switch (variant) {
       case LiquidGlassVariant.crystalOrb:
-        return LiquidGlassTheme.radiusCapsule;
+        return RivSweepTheme.borderPill;
       case LiquidGlassVariant.frostedSheet:
-        return LiquidGlassTheme.radiusOuterPanel;
+        return RivSweepTheme.borderPanel;
       case LiquidGlassVariant.recessedWell:
-        return LiquidGlassTheme.radiusInnerCard;
+        return RivSweepTheme.borderCard;
     }
+  }
+
+  LiquidShape _resolveLiquidShape(BorderRadius effectiveRadius) {
+    final r = effectiveRadius.topLeft.x;
+    if (r >= 90 && width != null && height != null && (width! - height!).abs() < 2.0) {
+      return const LiquidOval();
+    }
+    return LiquidRoundedSuperellipse(borderRadius: r.clamp(6.0, 999.0));
+  }
+
+  static LiquidGlassSettings buildOpticalSettings(
+    RivSweepPalette p, {
+    required LiquidGlassVariant variant,
+    required Color glassTint,
+    double? blur,
+    bool isPressed = false,
+  }) {
+    final isOrb = variant == LiquidGlassVariant.crystalOrb;
+    return LiquidGlassSettings(
+      visibility: 1.0,
+      glassColor: glassTint,
+      blur: blur ?? (isOrb ? (p.highBrightness ? 0.6 : 0.35) : (p.highBrightness ? 1.4 : 0.9)),
+      thickness: isOrb ? 26.0 : 32.0,
+      refractiveIndex: isOrb ? 1.66 : 1.58,
+      chromaticAberration: isOrb ? 0.08 : 0.06,
+      saturation: p.highBrightness ? 1.28 : 1.42,
+      lightAngle: math.pi * 0.25,
+      lightIntensity: isPressed ? 0.96 : (isOrb ? 0.92 : 0.86),
+      ambientStrength: p.highBrightness ? 0.38 : 0.34,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (width == 0 || height == 0) {
+      return SizedBox(width: width, height: height, child: child);
+    }
+
+    final p = RivSweepTheme.of(context);
     final effectiveRadius = _resolveRadius();
     final blurSigma = _resolveBlur();
     final hasParentBlur = LiquidGlassScope.of(context);
-    final shouldApplyBlur =
-        !hasParentBlur && blurSigma > 0 && variant != LiquidGlassVariant.recessedWell;
+    final applyOpticalGlass =
+        !hasParentBlur && variant != LiquidGlassVariant.recessedWell;
 
-    final baseTint = _resolveTint();
+    final baseTint = _resolveTint(p);
     final effectiveShadow = variant == LiquidGlassVariant.recessedWell
-        ? <BoxShadow>[]
+        ? const <BoxShadow>[]
         : (boxShadow ?? LiquidGlassTheme.ambientShadow);
 
-    final sheenGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: variant == LiquidGlassVariant.recessedWell
-          ? [
-              Colors.white.withOpacity(0.10),
-              Colors.white.withOpacity(0.02),
-              Colors.white.withOpacity(0.06),
-            ]
-          : [
-              Colors.white.withOpacity(isPressed ? 0.34 : 0.25),
-              Colors.white.withOpacity(0.08),
-              Colors.white.withOpacity(0.02),
-              Colors.white.withOpacity(0.10),
-            ],
-      stops: variant == LiquidGlassVariant.recessedWell
-          ? const [0.0, 0.55, 1.0]
-          : const [0.0, 0.34, 0.72, 1.0],
-    );
-
-    Widget content = Container(
+    Widget innerContent = Container(
       alignment: alignment ?? (height != null ? Alignment.center : null),
       padding: padding,
-      decoration: BoxDecoration(
-        color: baseTint,
-        gradient: sheenGradient,
-        borderRadius: effectiveRadius,
-      ),
       child: child,
     );
 
-    content = CustomPaint(
-      foregroundPainter: LiquidGlassRimPainter(
-        borderRadius: effectiveRadius,
-        accentColor: accentColor,
-        borderWidth: variant == LiquidGlassVariant.recessedWell ? 0.9 : borderWidth,
-        isPressed: isPressed,
-      ),
-      child: content,
-    );
+    if (applyOpticalGlass) {
+      final isOrb = variant == LiquidGlassVariant.crystalOrb;
+      final bool isUnitTest = Platform.environment.containsKey('FLUTTER_TEST');
 
-    Widget lensWidget = ClipRRect(
-      borderRadius: effectiveRadius,
-      clipBehavior: clipBehavior,
-      child: shouldApplyBlur
-          ? BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-              child: content,
-            )
-          : content,
-    );
+      Widget rendered;
+      if (!isUnitTest) {
+        // Real cross-platform GLSL optical shader with noticeable center lens refraction
+        // and stronger border/corner meniscus refraction (>3x center).
+        rendered = ClipRRect(
+          borderRadius: effectiveRadius,
+          clipBehavior: clipBehavior,
+          child: GlassGlowLayer(
+            child: _RefractiveGlassSurface(
+              borderRadius: effectiveRadius,
+              tintColor: baseTint,
+              centerRefractPx: isOrb ? 8.5 : 13.0,
+              borderRefractPx: isOrb ? 36.0 : 40.0,
+              dispersion: isOrb ? 0.09 : 0.07,
+              blurPx: isOrb
+                  ? (p.highBrightness ? 0.6 : 0.25)
+                  : (p.highBrightness ? 1.0 : 0.55),
+              lightIntensity: isPressed ? 0.60 : (isOrb ? 0.48 : 0.42),
+              ambientStrength: p.highBrightness ? 0.22 : 0.16,
+              highBrightness: p.highBrightness,
+              child: innerContent,
+            ),
+          ),
+        );
+      } else {
+        final settings = buildOpticalSettings(
+          p,
+          variant: variant,
+          glassTint: baseTint,
+          blur: blurSigma,
+          isPressed: isPressed,
+        );
+        final shape = _resolveLiquidShape(effectiveRadius);
+        rendered = useGroupedLayer
+            ? LiquidGlass.grouped(
+                shape: shape,
+                glassContainsChild: false,
+                clipBehavior: clipBehavior,
+                child: innerContent,
+              )
+            : LiquidGlass.withOwnLayer(
+                settings: settings,
+                shape: shape,
+                glassContainsChild: false,
+                clipBehavior: clipBehavior,
+                child: innerContent,
+              );
+      }
+
+      if (accentColor != null) {
+        rendered = CustomPaint(
+          foregroundPainter: LiquidGlassRimPainter(
+            borderRadius: effectiveRadius,
+            accentColor: accentColor,
+            edgeColor: p.rimLightEdge,
+            topHighlightColor: p.rimTopHighlight,
+            borderWidth: borderWidth,
+            isPressed: isPressed,
+            highBrightness: p.highBrightness,
+          ),
+          child: rendered,
+        );
+      }
+
+      return LiquidGlassScope(
+        hasParentBlur: true,
+        child: Container(
+          width: width,
+          height: height,
+          margin: margin,
+          decoration: BoxDecoration(
+            borderRadius: effectiveRadius,
+            boxShadow: effectiveShadow,
+          ),
+          child: rendered,
+        ),
+      );
+    }
+
+    // Inner recessed wells & controls inside an existing LiquidGlass layer:
+    // clean translucent fill + optional semantic border + interactive touch glow, zero double-blur.
+    final nestedBorder = accentColor != null
+        ? accentColor!.withOpacity(isPressed ? 0.90 : 0.75)
+        : (p.highBrightness ? const Color(0x140F172A) : const Color(0x12FFFFFF));
 
     return LiquidGlassScope(
-      hasParentBlur: hasParentBlur || shouldApplyBlur,
+      hasParentBlur: hasParentBlur,
       child: Container(
         width: width,
         height: height,
@@ -404,7 +875,21 @@ class LiquidGlassLens extends StatelessWidget {
           borderRadius: effectiveRadius,
           boxShadow: effectiveShadow,
         ),
-        child: lensWidget,
+        child: ClipRRect(
+          borderRadius: effectiveRadius,
+          clipBehavior: clipBehavior,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: baseTint,
+              borderRadius: effectiveRadius,
+              border: Border.all(
+                color: nestedBorder,
+                width: accentColor != null ? borderWidth.clamp(1.2, 1.8) : 0.75,
+              ),
+            ),
+            child: innerContent,
+          ),
+        ),
       ),
     );
   }
@@ -437,7 +922,7 @@ class LiquidGlassSurface extends StatelessWidget {
     this.margin,
     this.borderRadius,
     this.kind = LiquidGlassKind.outerPanel,
-    this.blur = 15.0,
+    this.blur = 1.6,
     this.tintColor,
     this.isLightMode = false,
     this.borderWidth = 1.1,
@@ -502,7 +987,7 @@ class LiquidGlassContainer extends StatelessWidget {
     this.padding,
     this.margin,
     this.borderRadius = const BorderRadius.all(Radius.circular(22)),
-    this.blur = 15.0,
+    this.blur = 1.6,
     this.backgroundColor,
     this.borderWidth = 1.1,
     this.rimOpacity = 0.24,
@@ -549,6 +1034,7 @@ class LiquidGlassButton extends StatefulWidget {
   final bool isSelected;
   final bool isDisabled;
   final String? tooltip;
+  final bool useGroupedLayer;
 
   const LiquidGlassButton({
     super.key,
@@ -564,6 +1050,7 @@ class LiquidGlassButton extends StatefulWidget {
     this.isSelected = false,
     this.isDisabled = false,
     this.tooltip,
+    this.useGroupedLayer = false,
   });
 
   @override
@@ -592,23 +1079,30 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final disableAnim = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final bool active = !widget.isDisabled && widget.onTap != null;
-    final scale = (disableAnim || !_isPressed) ? 1.0 : 0.96;
+    // T0.5: Zero hover or pressed effect when disabled
+    final scale = (!active || disableAnim || !_isPressed) ? 1.0 : 0.97;
 
-    Color tint;
-    if (widget.isSelected && widget.activeColor != null) {
-      tint = widget.activeColor!.withOpacity(0.24);
+    final hasParentBlur = LiquidGlassScope.of(context);
+    Color? tint;
+    if (!active) {
+      tint = p.cardSurface;
+    } else if (widget.isSelected && widget.activeColor != null) {
+      tint = widget.activeColor!.withOpacity(p.highBrightness ? 0.16 : 0.24);
     } else if (widget.backgroundColor != null) {
       tint = widget.backgroundColor!;
+    } else if (hasParentBlur) {
+      tint = _isHovered ? p.raisedSurface : p.cardSurface;
     } else {
       tint = _isHovered
-          ? Colors.white.withOpacity(0.14)
-          : LiquidGlassTheme.glassCrystalOrb;
+          ? (p.highBrightness ? const Color(0x55FFFFFF) : const Color(0x28FFFFFF))
+          : null;
     }
 
-    Color? accent = widget.borderColor;
-    if (widget.isSelected && widget.activeColor != null) {
+    Color? accent = active ? widget.borderColor : null;
+    if (active && widget.isSelected && widget.activeColor != null) {
       accent = widget.activeColor;
     }
 
@@ -617,16 +1111,22 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
         ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
         : widget.padding;
 
-    Widget content = AnimatedOpacity(
-      opacity: active ? 1.0 : 0.45,
-      duration: LiquidGlassTheme.fastMotion,
+    final innerChild = active
+        ? GlassGlow(
+            glowColor: (accent ?? Colors.white).withOpacity(0.24),
+            child: widget.child,
+          )
+        : widget.child;
+
+    Widget content = Opacity(
+      opacity: active ? 1.0 : RivSweepTheme.disabledOpacity,
       child: AnimatedScale(
         scale: scale,
-        duration: LiquidGlassTheme.fastMotion,
-        curve: LiquidGlassTheme.springCurve,
+        duration: RivSweepTheme.fastDuration,
+        curve: RivSweepTheme.easeOut,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minHeight: widget.height ?? 34.0,
+            minHeight: widget.height ?? 36.0,
           ),
           child: LiquidGlassLens(
             variant: LiquidGlassVariant.crystalOrb,
@@ -636,15 +1136,18 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
             padding: resolvedPadding,
             tintColor: tint,
             accentColor: accent,
-            isPressed: _isPressed,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(_isPressed ? 0.14 : (_isHovered ? 0.34 : 0.24)),
-                blurRadius: _isPressed ? 5 : (_isHovered ? 18 : 12),
-                offset: Offset(0, _isPressed ? 1 : 4),
-              ),
-            ],
-            child: widget.child,
+            isPressed: active && _isPressed,
+            useGroupedLayer: widget.useGroupedLayer,
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                      color: p.scrollShadow,
+                      blurRadius: _isPressed ? 4 : (_isHovered ? 14 : 10),
+                      offset: Offset(0, _isPressed ? 1 : 3),
+                    ),
+                  ]
+                : const <BoxShadow>[],
+            child: innerChild,
           ),
         ),
       ),
@@ -655,8 +1158,8 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
     }
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
+      onEnter: active ? (_) => setState(() => _isHovered = true) : null,
+      onExit: active ? (_) => setState(() => _isHovered = false) : null,
       cursor: active ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         onTapDown: _handleTapDown,
@@ -670,39 +1173,57 @@ class _LiquidGlassButtonState extends State<LiquidGlassButton> {
   }
 }
 
-/// Circular 46x46 Water-Droplet Glass Orb Button
+/// Circular 48dp Outdoor Glass Orb Button (H8)
 class LiquidGlassOrb extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   final double size;
   final Color? accentColor;
   final bool isSelected;
+  final bool isDisabled;
   final String? tooltip;
+  final String? semanticLabel;
+  final bool useGroupedLayer;
 
   const LiquidGlassOrb({
     super.key,
     required this.child,
     this.onTap,
-    this.size = 46.0,
+    this.size = 48.0,
     this.accentColor,
     this.isSelected = false,
+    this.isDisabled = false,
     this.tooltip,
+    this.semanticLabel,
+    this.useGroupedLayer = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return LiquidGlassButton(
+    final p = RivSweepTheme.of(context);
+    final resolvedAccent = accentColor ?? p.infoBlue;
+    Widget orb = LiquidGlassButton(
       width: size,
       height: size,
       padding: EdgeInsets.zero,
       borderRadius: BorderRadius.circular(size / 2),
-      activeColor: accentColor ?? LiquidGlassTheme.accentCyanNav,
-      borderColor: isSelected ? accentColor : accentColor?.withOpacity(0.55),
+      activeColor: resolvedAccent,
+      borderColor: isSelected ? resolvedAccent : null,
       isSelected: isSelected,
+      isDisabled: isDisabled,
       tooltip: tooltip,
-      onTap: onTap,
+      useGroupedLayer: useGroupedLayer,
+      onTap: isDisabled ? null : onTap,
       child: Center(child: child),
     );
+    if (semanticLabel != null || tooltip != null) {
+      orb = Semantics(
+        button: true,
+        label: semanticLabel ?? tooltip,
+        child: orb,
+      );
+    }
+    return orb;
   }
 }
 
@@ -752,6 +1273,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final span = (widget.max - widget.min).abs() < 1e-6 ? 1.0 : (widget.max - widget.min);
     final fraction = ((widget.value - widget.min) / span).clamp(0.0, 1.0);
     final disabled = widget.isDisabled || widget.onChanged == null;
@@ -764,7 +1286,7 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
         final thumbLeft = fraction * usableWidth;
 
         return Opacity(
-          opacity: disabled ? 0.42 : 1.0,
+          opacity: disabled ? RivSweepTheme.disabledOpacity : 1.0,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapDown: disabled
@@ -788,83 +1310,64 @@ class _LiquidGlassSliderState extends State<LiquidGlassSlider> {
             onHorizontalDragEnd: (_) => setState(() => _isDragging = false),
             onHorizontalDragCancel: () => setState(() => _isDragging = false),
             child: SizedBox(
-              height: 32,
+              height: 36,
               child: Stack(
                 alignment: Alignment.centerLeft,
                 children: [
-                  // Recessed Crystal Track
+                  // Track (grey neutral with zero fill when disabled — T0.5, D1)
                   Container(
-                    height: 7,
-                  width: trackWidth,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colors.white.withOpacity(0.14), width: 0.8),
-                  ),
-                ),
-                // Glowing Active Fill
-                Container(
-                  height: 7,
-                  width: (thumbLeft + thumbSize / 2).clamp(6.0, trackWidth),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        widget.activeColor.withOpacity(0.75),
-                        widget.activeColor,
-                      ],
+                    height: 8,
+                    width: trackWidth,
+                    decoration: BoxDecoration(
+                      color: disabled ? p.disabledTrack : p.raisedSurface,
+                      borderRadius: RivSweepTheme.borderPill,
+                      border: Border.all(color: p.rimLightEdge, width: 1.0),
                     ),
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: [
-                      BoxShadow(
-                        color: widget.activeColor.withOpacity(0.42),
-                        blurRadius: 8,
-                      ),
-                    ],
                   ),
-                ),
-                // 3D Water-Droplet Glass Thumb
-                Positioned(
-                  left: thumbLeft,
-                  child: AnimatedScale(
-                    scale: _isDragging ? 1.14 : 1.0,
-                    duration: LiquidGlassTheme.fastMotion,
-                    curve: LiquidGlassTheme.springCurve,
-                    child: Container(
-                      width: thumbSize,
-                      height: thumbSize,
+                  if (!disabled)
+                    Container(
+                      height: 8,
+                      width: (thumbLeft + thumbSize / 2).clamp(8.0, trackWidth),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          center: const Alignment(-0.35, -0.35),
-                          radius: 0.9,
-                          colors: [
-                            Colors.white.withOpacity(0.95),
-                            Colors.white.withOpacity(0.45),
-                            widget.activeColor.withOpacity(0.40),
-                          ],
+                        color: widget.activeColor,
+                        borderRadius: RivSweepTheme.borderPill,
+                      ),
+                    ),
+                  Positioned(
+                    left: thumbLeft,
+                    child: AnimatedScale(
+                      scale: (!disabled && _isDragging) ? 1.12 : 1.0,
+                      duration: RivSweepTheme.fastDuration,
+                      curve: RivSweepTheme.easeOut,
+                      child: Container(
+                        width: thumbSize,
+                        height: thumbSize,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: disabled ? p.disabledThumb : p.textPrimary,
+                          border: Border.all(
+                            color: disabled ? p.rimLightEdge : widget.activeColor,
+                            width: 1.5,
+                          ),
+                          boxShadow: disabled
+                              ? const <BoxShadow>[]
+                              : [
+                                  BoxShadow(
+                                    color: p.scrollShadow,
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
                         ),
-                        border: Border.all(color: Colors.white.withOpacity(0.9), width: 1.2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: widget.activeColor.withOpacity(0.35),
-                            blurRadius: 8,
-                          ),
-                          const BoxShadow(
-                            color: Colors.black54,
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
     );
   }
 }
@@ -877,60 +1380,54 @@ class LiquidGlassSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final Color activeColor;
+  final bool isDisabled;
 
   const LiquidGlassSwitch({
     super.key,
     required this.value,
     required this.onChanged,
     this.activeColor = LiquidGlassTheme.accentRiverOlive,
+    this.isDisabled = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
+    final showOn = value && !isDisabled;
     return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onChanged(!value);
-      },
+      onTap: isDisabled
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              onChanged(!value);
+            },
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: LiquidGlassTheme.regularMotion,
-        curve: LiquidGlassTheme.springCurve,
-        width: 50,
+        duration: RivSweepTheme.regularDuration,
+        curve: RivSweepTheme.easeOut,
+        width: 52,
         height: 28,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          color: value ? activeColor.withOpacity(0.28) : Colors.white.withOpacity(0.08),
+          borderRadius: RivSweepTheme.borderPill,
+          color: showOn ? activeColor.withOpacity(0.28) : p.raisedSurface,
           border: Border.all(
-            color: value ? activeColor.withOpacity(0.85) : Colors.white.withOpacity(0.24),
-            width: 1.1,
+            color: showOn ? activeColor : p.rimLightEdge,
+            width: 1.0,
           ),
-          boxShadow: value
-              ? [BoxShadow(color: activeColor.withOpacity(0.28), blurRadius: 8)]
-              : null,
         ),
         child: AnimatedAlign(
-          duration: LiquidGlassTheme.regularMotion,
-          curve: LiquidGlassTheme.springCurve,
+          duration: RivSweepTheme.regularDuration,
+          curve: RivSweepTheme.easeOut,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             width: 20,
             height: 20,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Colors.white.withOpacity(0.96),
-                  value ? activeColor.withOpacity(0.55) : Colors.white.withOpacity(0.45),
-                ],
-              ),
-              border: Border.all(color: Colors.white.withOpacity(0.9), width: 1.0),
-              boxShadow: const [
-                BoxShadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 1.5)),
-              ],
+              color: isDisabled
+                  ? p.disabledThumb
+                  : (showOn ? activeColor : p.textPrimary),
             ),
           ),
         ),
@@ -962,20 +1459,21 @@ class LiquidGlassSwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final disabled = isDisabled || onChanged == null;
     return Opacity(
-      opacity: disabled ? 0.45 : 1.0,
+      opacity: disabled ? RivSweepTheme.disabledOpacity : 1.0,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.symmetric(vertical: RivSweepTheme.space4),
         child: Row(
           children: [
             if (leadingIcon != null) ...[
               Icon(
                 leadingIcon,
-                size: 16,
-                color: value ? activeColor : LiquidGlassTheme.textMuted,
+                size: 18,
+                color: (!disabled && value) ? activeColor : p.textMuted,
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: RivSweepTheme.space8),
             ],
             Expanded(
               child: Column(
@@ -984,28 +1482,25 @@ class LiquidGlassSwitchRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.2,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: p.body.copyWith(fontWeight: FontWeight.w500),
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (subtitle != null)
                     Text(
                       subtitle!,
-                      style: LiquidGlassTheme.body.copyWith(fontSize: 10.8),
+                      style: p.secondary,
                       overflow: TextOverflow.ellipsis,
                       maxLines: 2,
                     ),
                 ],
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: RivSweepTheme.space12),
             LiquidGlassSwitch(
               value: value,
               onChanged: disabled ? (_) {} : onChanged!,
               activeColor: activeColor,
+              isDisabled: disabled,
             ),
           ],
         ),
@@ -1019,7 +1514,7 @@ class LiquidGlassSwitchRow extends StatelessWidget {
 // ====================================================================
 
 class LiquidGlassSegmentedControl extends StatelessWidget {
-  final int selectedIndex;
+  final int selectedIndex; // pass -1 when disconnected/unknown (D4)
   final List<String> items;
   final List<IconData>? icons;
   final ValueChanged<int> onSelect;
@@ -1042,57 +1537,48 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final count = items.length;
     if (count == 0) return const SizedBox.shrink();
-    final safeIdx = selectedIndex.clamp(0, count - 1);
+    final hasSelection = selectedIndex >= 0 && selectedIndex < count;
+    final safeIdx = hasSelection ? selectedIndex : 0;
 
     return Opacity(
-      opacity: isDisabled ? 0.45 : 1.0,
+      opacity: isDisabled ? RivSweepTheme.disabledOpacity : 1.0,
       child: Container(
         height: height,
-        padding: const EdgeInsets.all(3.5),
+        padding: const EdgeInsets.all(RivSweepTheme.space4),
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withOpacity(0.18), width: 1.0),
+          color: p.cardSurface,
+          borderRadius: RivSweepTheme.borderCard,
+          border: Border.all(color: p.rimLightEdge, width: 1.0),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final segWidth = constraints.maxWidth / count;
             return Stack(
               children: [
-                // Sliding Spring Glass Thumb
-                AnimatedPositioned(
-                  duration: LiquidGlassTheme.regularMotion,
-                  curve: LiquidGlassTheme.springCurve,
-                  left: safeIdx * segWidth,
-                  top: 0,
-                  bottom: 0,
-                  width: segWidth,
-                  child: Container(
-                    margin: const EdgeInsets.all(1.0),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          activeColor.withOpacity(0.36),
-                          Colors.white.withOpacity(0.18),
-                        ],
+                if (hasSelection && !isDisabled)
+                  AnimatedPositioned(
+                    duration: RivSweepTheme.regularDuration,
+                    curve: RivSweepTheme.easeOut,
+                    left: safeIdx * segWidth,
+                    top: 0,
+                    bottom: 0,
+                    width: segWidth,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: activeColor.withOpacity(p.highBrightness ? 0.16 : 0.22),
+                        borderRadius: RivSweepTheme.borderControl,
+                        border: Border.all(color: activeColor, width: 1.4),
                       ),
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: activeColor, width: 1.9),
-                      boxShadow: [
-                        BoxShadow(color: activeColor.withOpacity(0.28), blurRadius: 8),
-                      ],
                     ),
                   ),
-                ),
-                // Interactive Segment Labels
                 Row(
                   children: List.generate(count, (index) {
-                    final isSelected = safeIdx == index;
+                    final isSelected = hasSelection && !isDisabled && safeIdx == index;
                     final hasIcon = icons != null && index < icons!.length;
+                    final itemColor = isSelected ? activeColor : p.textSecondary;
                     return Expanded(
                       child: GestureDetector(
                         onTap: isDisabled
@@ -1103,7 +1589,7 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
                               },
                         behavior: HitTestBehavior.opaque,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: RivSweepTheme.space4),
                           child: Center(
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
@@ -1113,33 +1599,21 @@ class LiquidGlassSegmentedControl extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   if (hasIcon) ...[
-                                    Icon(
-                                      icons![index],
-                                      size: 14,
-                                      color: isSelected ? activeColor : LiquidGlassTheme.textSecondary,
-                                    ),
-                                    const SizedBox(width: 4),
+                                    Icon(icons![index], size: 16, color: itemColor),
+                                    const SizedBox(width: RivSweepTheme.space4),
                                   ],
                                   Text(
                                     items[index],
                                     maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 11.0,
-                                      height: 1.1,
-                                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                      letterSpacing: 0.35,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
-                                      color: isSelected ? Colors.white : LiquidGlassTheme.textSecondary,
-                                      shadows: LiquidGlassTheme.glassTextShadow,
+                                    style: p.pill.copyWith(
+                                      fontSize: 12.5,
+                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                                      color: isSelected ? p.textPrimary : p.textSecondary,
                                     ),
                                   ),
                                   if (showCheckOnSelected && isSelected) ...[
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.check_circle_rounded,
-                                      size: 13,
-                                      color: activeColor,
-                                    ),
+                                    const SizedBox(width: RivSweepTheme.space4),
+                                    Icon(Icons.check_circle_rounded, size: 14, color: activeColor),
                                   ],
                                 ],
                               ),
@@ -1289,6 +1763,10 @@ class LiquidGlassInput extends StatefulWidget {
   final Widget? trailing;
   final String? suffixText;
   final bool readOnly;
+  final bool isDisabled;
+  final bool technical;
+  final String? helperText;
+  final int? maxLength;
 
   const LiquidGlassInput({
     super.key,
@@ -1300,6 +1778,10 @@ class LiquidGlassInput extends StatefulWidget {
     this.trailing,
     this.suffixText,
     this.readOnly = false,
+    this.isDisabled = false,
+    this.technical = false,
+    this.helperText,
+    this.maxLength,
   });
 
   @override
@@ -1328,65 +1810,76 @@ class _LiquidGlassInputState extends State<LiquidGlassInput> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        if (!widget.readOnly) _focusNode.requestFocus();
-      },
-      child: LiquidGlassLens(
-        variant: LiquidGlassVariant.recessedWell,
-        borderRadius: BorderRadius.circular(12),
-        accentColor: _focused ? LiquidGlassTheme.accentCyanNav : null,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
+    final p = RivSweepTheme.of(context);
+    final blocked = widget.readOnly || widget.isDisabled;
+    return Opacity(
+      opacity: widget.isDisabled ? RivSweepTheme.disabledOpacity : 1.0,
+      child: GestureDetector(
+        onTap: () {
+          if (!blocked) _focusNode.requestFocus();
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+            LiquidGlassLens(
+              variant: LiquidGlassVariant.recessedWell,
+              borderRadius: RivSweepTheme.borderCard,
+              accentColor: (!blocked && _focused) ? p.infoBlue : null,
+              padding: const EdgeInsets.symmetric(
+                horizontal: RivSweepTheme.space12,
+                vertical: RivSweepTheme.space8,
+              ),
+              child: Row(
                 children: [
-                  Text(
-                    widget.label.toUpperCase(),
-                    style: TextStyle(
-                      color: _focused ? LiquidGlassTheme.accentCyanNav : LiquidGlassTheme.textMuted,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.label,
+                          style: p.headerLabel.copyWith(
+                            color: (!blocked && _focused) ? p.infoBlue : p.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: RivSweepTheme.space4),
+                        EditableText(
+                          controller: widget.controller,
+                          focusNode: _focusNode,
+                          readOnly: blocked,
+                          obscureText: widget.obscureText,
+                          keyboardType: widget.keyboardType,
+                          inputFormatters: widget.maxLength != null
+                              ? [LengthLimitingTextInputFormatter(widget.maxLength)]
+                              : null,
+                          onChanged: blocked ? null : widget.onChanged,
+                          style: widget.technical
+                              ? p.technical
+                              : p.body.copyWith(fontWeight: FontWeight.w500),
+                          cursorColor: p.infoBlue,
+                          backgroundCursorColor: p.raisedSurface,
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  EditableText(
-                    controller: widget.controller,
-                    focusNode: _focusNode,
-                    readOnly: widget.readOnly,
-                    obscureText: widget.obscureText,
-                    keyboardType: widget.keyboardType,
-                    onChanged: widget.onChanged,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                    cursorColor: LiquidGlassTheme.accentCyanNav,
-                    backgroundCursorColor: Colors.white24,
-                  ),
+                  if (widget.suffixText != null) ...[
+                    const SizedBox(width: RivSweepTheme.space8),
+                    Text(widget.suffixText!, style: p.secondary),
+                  ],
+                  if (widget.trailing != null) ...[
+                    const SizedBox(width: RivSweepTheme.space8),
+                    widget.trailing!,
+                  ],
                 ],
               ),
             ),
-            if (widget.suffixText != null) ...[
-              const SizedBox(width: 6),
-              Text(
-                widget.suffixText!,
-                style: const TextStyle(
-                  color: LiquidGlassTheme.textMuted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.bold,
-                ),
+            if (widget.helperText != null) ...[
+              const SizedBox(height: RivSweepTheme.space4),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: RivSweepTheme.space4),
+                child: Text(widget.helperText!, style: p.secondary),
               ),
-            ],
-            if (widget.trailing != null) ...[
-              const SizedBox(width: 6),
-              widget.trailing!,
             ],
           ],
         ),
@@ -1662,6 +2155,7 @@ class _LiquidGlassToastWidgetState extends State<_LiquidGlassToastWidget>
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final bottomInset = MediaQuery.maybeOf(context)?.padding.bottom ?? 16.0;
     return Positioned(
       left: 20,
@@ -1680,23 +2174,21 @@ class _LiquidGlassToastWidgetState extends State<_LiquidGlassToastWidget>
                   constraints: const BoxConstraints(maxWidth: 460),
                   child: LiquidGlassLens(
                     variant: LiquidGlassVariant.frostedSheet,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: RivSweepTheme.borderCard,
                     accentColor: widget.accentColor,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: RivSweepTheme.space16,
+                      vertical: RivSweepTheme.space12,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(widget.icon, size: 18, color: widget.accentColor),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: RivSweepTheme.space12),
                         Flexible(
                           child: Text(
                             widget.message,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.2,
-                              fontWeight: FontWeight.w600,
-                              shadows: LiquidGlassTheme.glassTextShadow,
-                            ),
+                            style: p.body.copyWith(fontWeight: FontWeight.w500),
                             maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1798,6 +2290,7 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
   final String value;
   final Color accentColor;
   final bool isAlert;
+  final bool isUnknown;
   final double height;
   final VoidCallback? onTap;
 
@@ -1808,25 +2301,33 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
     required this.value,
     this.accentColor = LiquidGlassTheme.accentRiverOlive,
     this.isAlert = false,
-    this.height = 38.0,
+    this.isUnknown = false,
+    this.height = 44.0,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveCol = isAlert ? LiquidGlassTheme.accentCoralDanger : accentColor;
-    final tint = isAlert
-        ? LiquidGlassTheme.accentCoralDanger.withOpacity(0.24)
-        : LiquidGlassTheme.glassRecessedWell;
+    final p = RivSweepTheme.of(context);
+    final effectiveCol = isAlert
+        ? p.faultRed
+        : (isUnknown ? p.neutralGrey : accentColor);
+    final tint = isAlert ? p.faultRedFill : p.cardSurface;
+    final valueColor = isAlert
+        ? p.faultRedText
+        : (isUnknown ? p.textMuted : p.textPrimary);
 
     Widget pill = Container(
       constraints: BoxConstraints(minHeight: height),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: RivSweepTheme.space12,
+        vertical: RivSweepTheme.space4,
+      ),
       decoration: BoxDecoration(
         color: tint,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: RivSweepTheme.borderCard,
         border: Border.all(
-          color: isAlert ? LiquidGlassTheme.accentCoralDanger : Colors.white.withOpacity(0.28),
+          color: isAlert ? p.faultRed : p.rimLightEdge,
           width: 1.0,
         ),
       ),
@@ -1834,32 +2335,36 @@ class LiquidGlassTelemetryCapsule extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Icon(icon, size: 15, color: effectiveCol),
-          const SizedBox(width: 6),
+          Icon(icon, size: 16, color: effectiveCol),
+          const SizedBox(width: RivSweepTheme.space8),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                label.toUpperCase(),
-                style: LiquidGlassTheme.sectionHeader.copyWith(
-                  fontSize: 7.5,
-                  height: 1.1,
-                  letterSpacing: 0.6,
-                  color: isAlert ? const Color(0xFFFCA5A5) : LiquidGlassTheme.textMuted,
+                label,
+                style: p.headerLabel.copyWith(
+                  color: isAlert ? p.faultRedText : p.textMuted,
                 ),
               ),
-              const SizedBox(height: 1),
-              Text(
-                value,
-                style: LiquidGlassTheme.telemetryReadout.copyWith(
-                  fontSize: 11.2,
-                  height: 1.1,
-                  fontWeight: FontWeight.bold,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: isAlert ? LiquidGlassTheme.accentCoralDanger : Colors.white,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    value,
+                    style: p.headerValue.copyWith(color: valueColor),
+                  ),
+                  if (isUnknown) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      'No data',
+                      style: p.headerLabel.copyWith(color: p.neutralGreyText),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -2035,40 +2540,34 @@ class DynamicStopStartPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Color color = LiquidGlassTheme.accentCoralDanger;
-    const String label = 'E-STOP (all motors)';
+    final p = RivSweepTheme.of(context);
+    final String label = compact ? 'E-STOP' : 'E-STOP (all motors)';
 
-    return LiquidGlassButton(
-      height: compact ? 34 : 38,
-      tooltip: 'Emergency stop all propulsion and conveyor motors immediately',
-      onTap: () {
-        HapticFeedback.heavyImpact();
-        onTap();
-      },
-      borderRadius: BorderRadius.circular(compact ? 11 : 999),
-      backgroundColor: color.withOpacity(isStopped ? 0.34 : 0.24),
-      borderColor: color,
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 14,
-        vertical: compact ? 4 : 5,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.emergency_share_rounded, size: compact ? 14 : 17, color: color),
-          SizedBox(width: compact ? 3 : 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: compact ? 9.8 : 11.5,
-              fontWeight: FontWeight.w900,
-              color: color,
-              letterSpacing: 0.4,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              shadows: LiquidGlassTheme.glassTextShadow,
-            ),
-          ),
-        ],
+    return Semantics(
+      button: true,
+      label: 'Emergency stop all motors',
+      child: LiquidGlassButton(
+        height: RivSweepTheme.minTouchTarget,
+        tooltip: 'Emergency stop all propulsion and conveyor motors immediately',
+        onTap: () {
+          HapticFeedback.heavyImpact();
+          onTap();
+        },
+        borderRadius: RivSweepTheme.borderCard,
+        backgroundColor: p.faultRed,
+        borderColor: p.faultRed,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? RivSweepTheme.space12 : RivSweepTheme.space16,
+          vertical: RivSweepTheme.space8,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.emergency_share_rounded, size: 18, color: Colors.white),
+            const SizedBox(width: RivSweepTheme.space8),
+            Text(label, style: p.buttonDanger.copyWith(color: Colors.white)),
+          ],
+        ),
       ),
     );
   }
@@ -2092,67 +2591,81 @@ class DynamicRthPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color color =
-        isRthActive ? LiquidGlassTheme.accentAmberWarn : LiquidGlassTheme.accentCyanNav;
+    final p = RivSweepTheme.of(context);
+    final Color color = isDisabled
+        ? p.neutralGrey
+        : (isRthActive ? p.warnAmber : p.infoBlue);
     final IconData icon = isRthActive ? Icons.close_rounded : Icons.home_outlined;
-    final String label = isRthActive
-        ? (compact ? 'CANCEL' : 'CANCEL RTH')
-        : (compact ? 'HOLD RTH' : 'HOLD RTH (1.5s)');
+    final String label = isRthActive ? 'Cancel RTH' : 'Return home';
+    final String reason = disabledReason ?? 'Connect to the boat first';
 
     final inner = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: compact ? 14 : 16, color: color),
-        SizedBox(width: compact ? 3 : 5),
+        Icon(icon, size: 18, color: isDisabled ? p.textMuted : color),
+        const SizedBox(width: RivSweepTheme.space8),
         Text(
           label,
-          style: TextStyle(
-            fontSize: compact ? 10 : 11.5,
-            fontWeight: FontWeight.bold,
-            color: color,
-            letterSpacing: 0.4,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            shadows: LiquidGlassTheme.glassTextShadow,
+          style: p.button.copyWith(
+            color: isDisabled ? p.textMuted : p.textPrimary,
           ),
         ),
       ],
     );
 
+    if (isDisabled) {
+      return GestureDetector(
+        onLongPress: () => LiquidGlassToast.show(
+          context,
+          reason,
+          icon: Icons.info_outline_rounded,
+          accentColor: p.neutralGrey,
+        ),
+        child: Tooltip(
+          message: reason,
+          child: LiquidGlassButton(
+            height: RivSweepTheme.minTouchTarget,
+            isDisabled: true,
+            borderRadius: RivSweepTheme.borderCard,
+            padding: const EdgeInsets.symmetric(
+              horizontal: RivSweepTheme.space12,
+              vertical: RivSweepTheme.space8,
+            ),
+            child: inner,
+          ),
+        ),
+      );
+    }
+
     if (isRthActive) {
       return LiquidGlassButton(
-        height: compact ? 34 : 38,
-        isDisabled: isDisabled,
-        tooltip: isDisabled ? (disabledReason ?? 'Not connected') : 'Cancel active Return-to-Home',
-        onTap: isDisabled
-            ? null
-            : () {
-                HapticFeedback.mediumImpact();
-                onTap();
-              },
-        borderRadius: BorderRadius.circular(compact ? 11 : 999),
-        backgroundColor: color.withOpacity(0.28),
-        borderColor: color,
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 14,
-          vertical: compact ? 4 : 5,
+        height: RivSweepTheme.minTouchTarget,
+        tooltip: 'Cancel active Return-to-Home',
+        onTap: () {
+          HapticFeedback.mediumImpact();
+          onTap();
+        },
+        borderRadius: RivSweepTheme.borderCard,
+        backgroundColor: p.warnAmberFill,
+        borderColor: p.warnAmber,
+        padding: const EdgeInsets.symmetric(
+          horizontal: RivSweepTheme.space12,
+          vertical: RivSweepTheme.space8,
         ),
         child: inner,
       );
     }
 
     return LiquidGlassHoldButton(
-      height: compact ? 34 : 38,
-      isDisabled: isDisabled,
+      height: RivSweepTheme.minTouchTarget,
       accentColor: color,
-      borderRadius: BorderRadius.circular(compact ? 11 : 999),
-      tooltip: isDisabled
-          ? (disabledReason ?? 'Not connected')
-          : 'Hold 1.5s to return RivSweep to Home dock',
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 14,
-        vertical: compact ? 4 : 5,
+      borderRadius: RivSweepTheme.borderCard,
+      tooltip: 'Hold 1.5s to return RivSweep to home dock',
+      padding: const EdgeInsets.symmetric(
+        horizontal: RivSweepTheme.space12,
+        vertical: RivSweepTheme.space8,
       ),
-      onConfirmed: isDisabled ? null : onTap,
+      onConfirmed: onTap,
       child: inner,
     );
   }

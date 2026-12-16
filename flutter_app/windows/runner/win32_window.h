@@ -39,6 +39,9 @@ class Win32Window {
   // Creates a centered borderless floating splash window (Photoshop-style).
   bool CreateBorderlessSplash(const std::wstring& title, const Size& size);
 
+  // Creates the centered main desktop window directly (no separate splash box).
+  bool CreateCenteredMainWindow(const std::wstring& title, const Size& size);
+
   // Restores full decorated window chrome and expands centered on screen.
   void TransitionToMainWindow(const Size& main_size);
 

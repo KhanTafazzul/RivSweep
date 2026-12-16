@@ -205,6 +205,45 @@ bool Win32Window::CreateBorderlessSplash(const std::wstring& title,
   return OnCreate();
 }
 
+bool Win32Window::CreateCenteredMainWindow(const std::wstring& title,
+                                           const Size& size) {
+  Destroy();
+
+  const wchar_t* window_class =
+      WindowClassRegistrar::GetInstance()->GetWindowClass();
+
+  HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  GetMonitorInfoW(monitor, &mi);
+
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  double scale_factor = dpi / 96.0;
+
+  int work_w = mi.rcWork.right - mi.rcWork.left;
+  int work_h = mi.rcWork.bottom - mi.rcWork.top;
+  int target_w =
+      std::min(Scale(static_cast<int>(size.width), scale_factor),
+               std::max(640, work_w - 40));
+  int target_h =
+      std::min(Scale(static_cast<int>(size.height), scale_factor),
+               std::max(480, work_h - 40));
+  int origin_x = mi.rcWork.left + std::max(0, (work_w - target_w) / 2);
+  int origin_y = mi.rcWork.top + std::max(0, (work_h - target_h) / 2);
+
+  HWND window = CreateWindow(
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      origin_x, origin_y, target_w, target_h,
+      nullptr, nullptr, GetModuleHandle(nullptr), this);
+
+  if (!window) {
+    return false;
+  }
+
+  UpdateTheme(window);
+  return OnCreate();
+}
+
 void Win32Window::TransitionToMainWindow(const Size& main_size) {
   if (!window_handle_) {
     return;

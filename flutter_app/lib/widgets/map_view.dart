@@ -9,15 +9,18 @@ import '../providers/mission_provider.dart';
 import '../services/compass_heading_service.dart';
 import '../services/device_location_service.dart';
 import '../services/river_router_service.dart';
+import '../theme/rivsweep_theme.dart';
 import 'catamaran_marker.dart';
 import 'liquid_glass.dart';
 
 class RiverMapView extends StatefulWidget {
+  final double leftClusterInset;
   final double rightClusterInset;
   final double bottomClusterInset;
 
   const RiverMapView({
     super.key,
+    this.leftClusterInset = 12.0,
     this.rightClusterInset = 16.0,
     this.bottomClusterInset = 16.0,
   });
@@ -37,6 +40,7 @@ class _RiverMapViewState extends State<RiverMapView>
   AnimationController? _rotationResetController;
   Animation<double>? _rotationResetAnim;
   StreamSubscription? _deviceLocationSub;
+  StreamSubscription? _mapEventSub;
 
   // 1. True Color Dark Matrix: Invert + 180° Hue rotation so water stays deep blue/teal,
   // land stays matte dark space, and foliage stays dark muted green.
@@ -77,6 +81,10 @@ class _RiverMapViewState extends State<RiverMapView>
         setState(() {});
       }
     });
+
+    _mapEventSub = _mapController.mapEventStream.listen((_) {
+      GlassBackdropRegistry.instance.requestCapture(settleTiles: true);
+    });
   }
 
   @override
@@ -84,6 +92,7 @@ class _RiverMapViewState extends State<RiverMapView>
     _rotationResetController?.dispose();
     _hazardTimer?.cancel();
     _deviceLocationSub?.cancel();
+    _mapEventSub?.cancel();
     super.dispose();
   }
 
@@ -173,70 +182,73 @@ class _RiverMapViewState extends State<RiverMapView>
       }
     }
 
+    final p = RivSweepTheme.of(context);
+
     // Trigger mission progressions, 100m limits & adaptive route syncs
     WidgetsBinding.instance.addPostFrameCallback((_) {
       mission.checkMissionAndGeofence(telemetry, boat);
     });
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Full-bleed Map Canvas wrapped in Positioned.fill over deep midnight base
-        Positioned.fill(
-          child: Container(
-            color: LiquidGlassTheme.glassCanvasBg,
-            child: FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: operatorCoord ?? boatPos,
-                initialZoom: 18.0,
-                maxZoom: 20.0,
-                minZoom: 4.0,
-                onMapReady: () {
-                  _isMapReady = true;
-                },
-                onPositionChanged: (camera, _) {
-                  final rot = CompassHeadingMath.wrap360(camera.rotation);
-                  if ((rot - _currentMapBearingDeg).abs() > 0.2 && mounted) {
-                    setState(() => _currentMapBearingDeg = rot);
-                  }
-                },
-                onTap: (tapPosition, point) {
-                  mission.handleMapTap(point, boat);
-                },
-              ),
-              children: [
-                // 4-Way Multi-Mode Map Style Tile Layer
-                _buildMapTileLayer(mission.mapStyleMode),
-
-                // Sleek Low-Opacity Offline Coordinate Grid Fallback
-                _buildOfflineGridFallback(),
-
-                // 100m Max Safety Limit Circle + Operator Accuracy Ring
-                _buildSafetyLimitAndOperatorCircles(boat, mission, operatorCoord),
-
-                // Heatmap Layer (Turbidity Blobs)
-                if (mission.showHeatmap) _buildHeatmapCircles(mission),
-
-                // Geofence & Lawnmower Polygons (Triangles and N-gons)
-                _buildPolygons(mission),
-
-                // Polylines: Reverse Water Route, Lawnmower paths, Flow vectors, Drawn perimeter lines
-                _buildPolylines(boat, mission),
-
-                // Drawing Dots / Vertices Layer (Click 1 dot, Click 2 dots, Click 3+ dots)
-                _buildDrawingVerticesCircles(mission),
-
-                // Point-of-No-Return (PNR) Safety Range Ring
-                if (mission.showPnrRing)
-                  _buildPnrRing(boatPos, telemetry.estimatedRangeMeters / 2.0),
-
-                // Markers: Operator (Phone/Laptop), Boat with Heading & Lights, Home Dock, Waypoints
-                _buildMarkers(boat, mission, boatPos, telemetry.yaw, operatorCoord),
-              ],
-            ),
+    return GlassBackdropHost(
+      background: Container(
+        color: p.offlineMapBg,
+        child: FlutterMap(
+          mapController: _mapController,
+          options: MapOptions(
+            backgroundColor: p.offlineMapBg,
+            initialCenter: operatorCoord ?? boatPos,
+            initialZoom: 18.0,
+            maxZoom: 20.0,
+            minZoom: 4.0,
+            onMapReady: () {
+              _isMapReady = true;
+              GlassBackdropRegistry.instance.requestCapture(settleTiles: true);
+            },
+            onPositionChanged: (camera, _) {
+              GlassBackdropRegistry.instance.requestCapture(settleTiles: true);
+              final rot = CompassHeadingMath.wrap360(camera.rotation);
+              if ((rot - _currentMapBearingDeg).abs() > 0.2 && mounted) {
+                setState(() => _currentMapBearingDeg = rot);
+              }
+            },
+            onTap: (tapPosition, point) {
+              mission.handleMapTap(point, boat);
+            },
           ),
+          children: [
+            // 4-Way Multi-Mode Map Style Tile Layer
+            _buildMapTileLayer(mission.mapStyleMode),
+
+            // Sleek Low-Opacity Offline Coordinate Grid Fallback
+            _buildOfflineGridFallback(),
+
+            // 100m Max Safety Limit Circle + Operator Accuracy Ring
+            _buildSafetyLimitAndOperatorCircles(boat, mission, operatorCoord),
+
+            // Heatmap Layer (Turbidity Blobs)
+            if (mission.showHeatmap) _buildHeatmapCircles(mission),
+
+            // Geofence & Lawnmower Polygons (Triangles and N-gons)
+            _buildPolygons(mission),
+
+            // Polylines: Reverse Water Route, Lawnmower paths, Flow vectors, Drawn perimeter lines
+            _buildPolylines(boat, mission),
+
+            // Drawing Dots / Vertices Layer (Click 1 dot, Click 2 dots, Click 3+ dots)
+            _buildDrawingVerticesCircles(mission),
+
+            // Point-of-No-Return (PNR) Safety Range Ring
+            if (mission.showPnrRing)
+              _buildPnrRing(boatPos, telemetry.estimatedRangeMeters / 2.0),
+
+            // Markers: Operator (Phone/Laptop), Boat with Heading & Lights, Home Dock, Waypoints
+            _buildMarkers(boat, mission, boatPos, telemetry.yaw, operatorCoord),
+          ],
         ),
+      ),
+      overlay: Stack(
+        fit: StackFit.expand,
+        children: [
 
         // Floating Liquid Glass Drawing Toolbar (Top-Center)
         if (mission.isDrawing)
@@ -323,18 +335,48 @@ class _RiverMapViewState extends State<RiverMapView>
             ),
           ),
 
-        // Floating Two-Color Route Progress Legend (Bottom-Left)
+        // Map Tile Attribution Chip (H10: required by OSM / Esri, readable on light & dark)
+        Positioned(
+          left: widget.leftClusterInset,
+          bottom: widget.bottomClusterInset,
+          child: SafeArea(
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RivSweepTheme.space8,
+                  vertical: RivSweepTheme.space4,
+                ),
+                decoration: BoxDecoration(
+                  color: p.panelSurface,
+                  borderRadius: RivSweepTheme.borderControl,
+                  border: Border.all(color: p.rimLightEdge, width: 1.0),
+                ),
+                child: Text(
+                  mission.mapStyleMode == MapStyleMode.satellite
+                      ? 'Imagery © Esri, Maxar, Earthstar Geographics'
+                      : 'Map data © OpenStreetMap contributors',
+                  style: p.headerLabel.copyWith(color: p.textSecondary),
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        // Floating Two-Color Route Progress Legend (S6, stacked cleanly above attribution)
         if (boat.telemetry.mode == 'RTH' ||
             mission.missionStatus == MissionStatus.running ||
             mission.missionStatus == MissionStatus.paused)
           Positioned(
-            left: 16,
-            bottom: widget.bottomClusterInset,
+            left: widget.leftClusterInset,
+            bottom: widget.bottomClusterInset + 32,
             child: SafeArea(
               child: LiquidGlassLens(
                 variant: LiquidGlassVariant.frostedSheet,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                borderRadius: BorderRadius.circular(16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RivSweepTheme.space12,
+                  vertical: RivSweepTheme.space8,
+                ),
+                borderRadius: RivSweepTheme.borderCard,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -342,36 +384,28 @@ class _RiverMapViewState extends State<RiverMapView>
                       width: 12,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF22C55E),
+                        color: p.mapCleanedTrack,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    const Text(
-                      'Cleaned Path',
-                      style: TextStyle(
-                        color: Color(0xFF22C55E),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    const SizedBox(width: RivSweepTheme.space4),
+                    Text(
+                      'Cleaned',
+                      style: p.pill.copyWith(color: p.mapCleanedTrack),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: RivSweepTheme.space12),
                     Container(
                       width: 12,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFACC15),
+                        color: p.mapRemainingTrack,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    const Text(
-                      'Remaining Route',
-                      style: TextStyle(
-                        color: Color(0xFFFACC15),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    const SizedBox(width: RivSweepTheme.space4),
+                    Text(
+                      'Remaining',
+                      style: p.pill.copyWith(color: p.mapRemainingTrack),
                     ),
                   ],
                 ),
@@ -379,7 +413,7 @@ class _RiverMapViewState extends State<RiverMapView>
             ),
           ),
 
-        // Bottom-Right Floating 46x46 Circular Water-Droplet Glass Map Orbs (Parts D1-D2, G2)
+        // Floating 8-Button Grouped 48dp Map Control Stack (H8 & S4)
         Positioned(
           right: widget.rightClusterInset,
           bottom: widget.bottomClusterInset,
@@ -387,7 +421,7 @@ class _RiverMapViewState extends State<RiverMapView>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 0. Compass above Zoom controls (shown when rotated or alwaysShowCompass — Part D1, D2)
+                // Group 1 (Top): Compass, Recentre on boat
                 if (mission.alwaysShowCompass ||
                     mission.lockMapToHeading ||
                     CompassHeadingMath.shortestDeltaDeg(_currentMapBearingDeg, 0.0).abs() > 0.8) ...[
@@ -398,22 +432,19 @@ class _RiverMapViewState extends State<RiverMapView>
                         context,
                         mission.lockMapToHeading
                             ? 'Compass locked to boat heading'
-                            : 'Compass unlocked (tap to reset North-Up)',
+                            : 'Compass unlocked',
                         icon: Icons.explore_rounded,
-                        accentColor: mission.lockMapToHeading
-                            ? LiquidGlassTheme.accentRiverOlive
-                            : LiquidGlassTheme.accentCyanNav,
+                        accentColor: mission.lockMapToHeading ? p.safeGreen : p.infoBlue,
                       );
                     },
                     child: LiquidGlassOrb(
-                      size: 46,
+                      size: RivSweepTheme.minTouchTarget,
                       isSelected: mission.lockMapToHeading,
-                      accentColor: mission.lockMapToHeading
-                          ? LiquidGlassTheme.accentRiverOlive
-                          : LiquidGlassTheme.accentCyanNav,
+                      accentColor: mission.lockMapToHeading ? p.safeGreen : p.infoBlue,
+                      semanticLabel: 'Map compass',
                       tooltip: mission.lockMapToHeading
-                          ? 'Map locked to boat heading (Long-press to unlock, tap for North-Up)'
-                          : 'True North Compass (Tap for North-Up, long-press to lock to boat)',
+                          ? 'Compass locked to boat (tap for north-up, long-press to unlock)'
+                          : 'Compass (tap for north-up, long-press to lock)',
                       onTap: () {
                         if (mission.lockMapToHeading) {
                           mission.toggleLockMapToHeading(false);
@@ -423,68 +454,91 @@ class _RiverMapViewState extends State<RiverMapView>
                       child: Transform.rotate(
                         angle: _currentMapBearingDeg * pi / 180.0,
                         child: CustomPaint(
-                          size: const Size(26, 26),
-                          painter: _CompassNeedlePainter(
-                            locked: mission.lockMapToHeading,
-                          ),
+                          size: const Size(24, 24),
+                          painter: _CompassNeedlePainter(locked: mission.lockMapToHeading),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: RivSweepTheme.space8),
                 ],
-
-                // 1. Zoom +
                 LiquidGlassOrb(
-                  size: 46,
-                  tooltip: 'Zoom In',
-                  onTap: () => _mapController.move(_mapController.camera.center, _mapController.camera.zoom + 1),
-                  child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
-                ),
-                const SizedBox(height: 8),
-
-                // 2. Zoom -
-                LiquidGlassOrb(
-                  size: 46,
-                  tooltip: 'Zoom Out',
-                  onTap: () => _mapController.move(_mapController.camera.center, _mapController.camera.zoom - 1),
-                  child: const Icon(Icons.remove_rounded, color: Colors.white, size: 22),
-                ),
-                const SizedBox(height: 8),
-
-                // 3. Follow Boat
-                LiquidGlassOrb(
-                  size: 46,
-                  tooltip: mission.followBoat ? 'Follow RivSweep: ON' : 'Center on RivSweep',
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Recentre on boat',
+                  tooltip: mission.followBoat
+                      ? 'Recentre on boat (Follow on)'
+                      : 'Recentre on boat',
                   isSelected: mission.followBoat,
-                  accentColor: LiquidGlassTheme.accentRiverOlive,
+                  accentColor: p.safeGreen,
                   onTap: () {
                     mission.toggleFollowBoat();
                     _mapController.move(boatPos, 18.0);
                   },
                   child: Icon(
                     Icons.my_location_rounded,
-                    color: mission.followBoat ? LiquidGlassTheme.accentRiverOlive : Colors.white,
+                    color: mission.followBoat ? p.safeGreen : p.textPrimary,
                     size: 20,
                   ),
                 ),
-                const SizedBox(height: 8),
 
-                // 4. Center Home
+                const SizedBox(height: RivSweepTheme.space12),
+
+                // Group 2 (Middle): Zoom in, Zoom out
                 LiquidGlassOrb(
-                  size: 46,
-                  tooltip: 'Center Home Dock',
-                  accentColor: LiquidGlassTheme.accentCyanNav,
-                  onTap: () => _mapController.move(boat.homeCoord, 18.0),
-                  child: const Icon(Icons.home_work_outlined, color: LiquidGlassTheme.accentCyanNav, size: 20),
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Zoom in',
+                  tooltip: 'Zoom in',
+                  onTap: () => _mapController.move(_mapController.camera.center, _mapController.camera.zoom + 1),
+                  child: Icon(Icons.add_rounded, color: p.textPrimary, size: 22),
                 ),
-                const SizedBox(height: 8),
-
-                // 5. My Device GPS
+                const SizedBox(height: RivSweepTheme.space8),
                 LiquidGlassOrb(
-                  size: 44,
-                  tooltip: 'Center on Operator GPS',
-                  accentColor: LiquidGlassTheme.accentCyanNav,
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Zoom out',
+                  tooltip: 'Zoom out',
+                  onTap: () => _mapController.move(_mapController.camera.center, _mapController.camera.zoom - 1),
+                  child: Icon(Icons.remove_rounded, color: p.textPrimary, size: 22),
+                ),
+
+                const SizedBox(height: RivSweepTheme.space12),
+
+                // Group 3 (Bottom): Layers, Set home, Waypoint / Operator, Map settings (H8, S4)
+                LiquidGlassOrb(
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Map layers',
+                  tooltip: _getMapStyleTooltip(mission.mapStyleMode),
+                  isSelected: mission.mapStyleMode == MapStyleMode.satellite,
+                  accentColor: _getMapStyleColor(mission.mapStyleMode, p),
+                  onTap: () {
+                    mission.cycleMapStyleMode();
+                    LiquidGlassToast.show(
+                      context,
+                      _getMapStyleTooltip(mission.mapStyleMode),
+                      icon: _getMapStyleIcon(mission.mapStyleMode),
+                      accentColor: _getMapStyleColor(mission.mapStyleMode, p),
+                    );
+                  },
+                  child: Icon(
+                    _getMapStyleIcon(mission.mapStyleMode),
+                    color: _getMapStyleColor(mission.mapStyleMode, p),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(height: RivSweepTheme.space8),
+                LiquidGlassOrb(
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Set home',
+                  tooltip: 'Center home dock',
+                  accentColor: p.infoBlue,
+                  onTap: () => _mapController.move(boat.homeCoord, 18.0),
+                  child: Icon(Icons.home_work_outlined, color: p.infoBlue, size: 20),
+                ),
+                const SizedBox(height: RivSweepTheme.space8),
+                LiquidGlassOrb(
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Operator location or waypoint',
+                  tooltip: 'Center on operator GPS',
+                  accentColor: p.infoBlue,
                   onTap: () {
                     final op = DeviceLocationService.instance.currentCoord;
                     if (op != null) {
@@ -492,42 +546,89 @@ class _RiverMapViewState extends State<RiverMapView>
                     } else {
                       LiquidGlassToast.show(
                         context,
-                        'Device GPS not yet locked. Waiting for coordinates...',
+                        'Waiting for device GPS lock',
                         icon: Icons.gps_not_fixed_rounded,
-                        accentColor: LiquidGlassTheme.accentAmberWarn,
+                        accentColor: p.warnAmber,
                       );
                     }
                   },
-                  child: const Icon(Icons.person_pin_circle_outlined, color: LiquidGlassTheme.accentCyanNav, size: 20),
+                  child: Icon(Icons.person_pin_circle_outlined, color: p.infoBlue, size: 20),
                 ),
-                const SizedBox(height: 7),
-
-                // 6. Map Layer / Satellite Switcher (Single-place control — Part G2)
+                const SizedBox(height: RivSweepTheme.space8),
                 LiquidGlassOrb(
-                  size: 44,
-                  tooltip: _getMapStyleTooltip(mission.mapStyleMode),
-                  isSelected: mission.mapStyleMode == MapStyleMode.satellite,
-                  accentColor: _getMapStyleColor(mission.mapStyleMode),
-                  onTap: () {
-                    mission.cycleMapStyleMode();
-                    LiquidGlassToast.show(
-                      context,
-                      _getMapStyleTooltip(mission.mapStyleMode).replaceAll(' (Tap to switch)', ''),
-                      icon: _getMapStyleIcon(mission.mapStyleMode),
-                      accentColor: _getMapStyleColor(mission.mapStyleMode),
-                    );
-                  },
-                  child: Icon(
-                    _getMapStyleIcon(mission.mapStyleMode),
-                    color: _getMapStyleColor(mission.mapStyleMode),
-                    size: 20,
-                  ),
+                  size: RivSweepTheme.minTouchTarget,
+                  semanticLabel: 'Map settings',
+                  tooltip: 'Map and display settings',
+                  accentColor: p.infoBlue,
+                  onTap: () => _openMapSettingsDialog(context, mission),
+                  child: Icon(Icons.tune_rounded, color: p.textPrimary, size: 20),
                 ),
               ],
             ),
           ),
         ),
-      ],
+        ],
+      ),
+    );
+  }
+
+  void _openMapSettingsDialog(BuildContext context, MissionProvider mission) {
+    showLiquidGlassDialog<void>(
+      context: context,
+      maxWidth: 380,
+      builder: (ctx) => Consumer<MissionProvider>(
+        builder: (context, m, _) {
+          final p = RivSweepTheme.of(context);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.tune_rounded, size: 20, color: p.infoBlue),
+                  const SizedBox(width: RivSweepTheme.space8),
+                  Expanded(
+                    child: Text('Map settings', style: p.titleScreen),
+                  ),
+                  LiquidGlassOrb(
+                    size: 36,
+                    tooltip: 'Close',
+                    onTap: () => Navigator.of(ctx).pop(),
+                    child: Icon(Icons.close, size: 18, color: p.textSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: RivSweepTheme.space12),
+              LiquidGlassSwitchRow(
+                title: 'Always show map compass',
+                subtitle: 'Keep the north compass visible even when oriented north-up',
+                value: m.alwaysShowCompass,
+                activeColor: p.infoBlue,
+                leadingIcon: Icons.explore_outlined,
+                onChanged: (v) => m.toggleAlwaysShowCompass(v),
+              ),
+              const SizedBox(height: RivSweepTheme.space8),
+              LiquidGlassSwitchRow(
+                title: 'Outdoor high-brightness mode',
+                subtitle: 'Switch panels and cards to high-contrast daylight theme',
+                value: m.highBrightnessMode,
+                activeColor: p.safeGreen,
+                leadingIcon: Icons.wb_sunny_outlined,
+                onChanged: (v) => m.setHighBrightnessMode(v),
+              ),
+              const SizedBox(height: RivSweepTheme.space12),
+              Text('TILE STYLE', style: p.sectionLabel),
+              const SizedBox(height: RivSweepTheme.space8),
+              LiquidGlassSegmentedControl(
+                selectedIndex: m.mapStyleMode.index,
+                items: const ['Dark', 'Muted', 'Daylight', 'Satellite'],
+                activeColor: p.infoBlue,
+                onSelect: (idx) => m.setMapStyleMode(MapStyleMode.values[idx]),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -587,33 +688,34 @@ class _RiverMapViewState extends State<RiverMapView>
   String _getMapStyleTooltip(MapStyleMode mode) {
     switch (mode) {
       case MapStyleMode.darkTrueColor:
-        return 'Map Layer: True Dark (Tap to switch)';
+        return 'Map layer: Dark';
       case MapStyleMode.darkInverted:
-        return 'Map Layer: Classic Dark (Tap to switch)';
+        return 'Map layer: Muted';
       case MapStyleMode.lightDaylight:
-        return 'Map Layer: Daylight (Tap to switch)';
+        return 'Map layer: Daylight';
       case MapStyleMode.satellite:
-        return 'Map Layer: Satellite (Tap to switch)';
+        return 'Map layer: Satellite';
     }
   }
 
-  Color _getMapStyleColor(MapStyleMode mode) {
+  Color _getMapStyleColor(MapStyleMode mode, RivSweepPalette p) {
     switch (mode) {
       case MapStyleMode.darkTrueColor:
-        return Colors.white;
+        return p.textPrimary;
       case MapStyleMode.darkInverted:
-        return const Color(0xFFA78BFA);
+        return p.textSecondary;
       case MapStyleMode.lightDaylight:
-        return const Color(0xFFFBBF24);
+        return p.warnAmber;
       case MapStyleMode.satellite:
-        return LiquidGlassTheme.accentCyanNav;
+        return p.infoBlue;
     }
   }
 
   Widget _buildOfflineGridFallback() {
+    final p = RivSweepTheme.of(context);
     return IgnorePointer(
       child: CustomPaint(
-        painter: _OfflineGridPainter(),
+        painter: _OfflineGridPainter(gridColor: p.offlineMapGrid),
         size: Size.infinite,
       ),
     );
@@ -752,39 +854,22 @@ class _RiverMapViewState extends State<RiverMapView>
       if (isRth) {
         // Active RTH: Dynamic split into Green (Cleaned/Completed) & Amber (Remaining Route)
         final split = RiverRouterService.splitRouteAtBoat(mission.computedReverseRoute, boatPos);
-        if (split.completedCleanedPoints.length >= 2) {
-          // 7.0px 22% Outer Glow
-          polylines.add(
-            Polyline(
-              points: split.completedCleanedPoints,
-              strokeWidth: 7.0,
-              color: LiquidGlassTheme.accentRiverOlive.withOpacity(0.22),
-            ),
-          );
-          // 4.5px Solid Inner Route
+    final p = RivSweepTheme.of(context);
+    if (split.completedCleanedPoints.length >= 2) {
           polylines.add(
             Polyline(
               points: split.completedCleanedPoints,
               strokeWidth: 4.5,
-              color: LiquidGlassTheme.accentRiverOlive, // Vibrant Apple Green = Cleaned / Traveled
+              color: p.mapCleanedTrack,
             ),
           );
         }
         if (split.remainingPoints.length >= 2) {
-          // 7.0px 22% Outer Glow
-          polylines.add(
-            Polyline(
-              points: split.remainingPoints,
-              strokeWidth: 7.0,
-              color: LiquidGlassTheme.accentAmberWarn.withOpacity(0.22),
-            ),
-          );
-          // 4.5px Solid Inner Route
           polylines.add(
             Polyline(
               points: split.remainingPoints,
               strokeWidth: 4.5,
-              color: LiquidGlassTheme.accentAmberWarn, // High-contrast Amber = Remaining Ahead
+              color: p.mapRemainingTrack,
             ),
           );
         }
@@ -977,7 +1062,8 @@ class _RiverMapViewState extends State<RiverMapView>
       ),
     );
 
-    // 2. 100m Safety Limit Boundary Edge Label Marker (Placed on Northern perimeter of circle)
+    // 2. 100m Safety Limit Boundary Edge Label Marker (H9: mapLabel dark halo)
+    final p = RivSweepTheme.of(context);
     final limitEdgeCoord = LatLng(
       boat.homeCoord.latitude + (mission.maxDistMeters / 111139.0),
       boat.homeCoord.longitude,
@@ -985,33 +1071,22 @@ class _RiverMapViewState extends State<RiverMapView>
     markers.add(
       Marker(
         point: limitEdgeCoord,
-        width: 90,
-        height: 26,
+        width: 116,
+        height: 28,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: RivSweepTheme.space8, vertical: RivSweepTheme.space4),
           decoration: BoxDecoration(
-            color: mission.isMaxLimitEnabled
-                ? const Color(0x66FF9F0A)
-                : const Color(0x480C121A),
-            borderRadius: BorderRadius.circular(8),
+            color: p.panelSurface,
+            borderRadius: RivSweepTheme.borderControl,
             border: Border.all(
-              color: mission.isMaxLimitEnabled
-                  ? LiquidGlassTheme.accentAmberWarn
-                  : Colors.white30,
+              color: mission.isMaxLimitEnabled ? p.safeGreen : p.neutralGrey,
               width: 1.0,
             ),
           ),
           alignment: Alignment.center,
           child: Text(
-            mission.isMaxLimitEnabled ? '100m LIMIT' : 'LIMIT OFF',
-            style: TextStyle(
-              color: mission.isMaxLimitEnabled
-                  ? Colors.white
-                  : LiquidGlassTheme.textMuted,
-              fontSize: 9.5,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
-            ),
+            mission.isMaxLimitEnabled ? 'Geofence 100 m' : 'Geofence off',
+            style: p.mapLabel,
           ),
         ),
       ),
@@ -1101,7 +1176,7 @@ class _RiverMapViewState extends State<RiverMapView>
             child: Center(
               child: Text(
                 '${wp.index}',
-                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white),
+                style: p.mapLabel,
               ),
             ),
           ),
@@ -1136,13 +1211,17 @@ class _RiverMapViewState extends State<RiverMapView>
 }
 
 class _OfflineGridPainter extends CustomPainter {
+  final Color gridColor;
+
+  _OfflineGridPainter({required this.gridColor});
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF334155).withOpacity(0.24)
+      ..color = gridColor
       ..strokeWidth = 1.0;
 
-    const spacing = 45.0;
+    const spacing = 48.0;
     for (double x = 0; x < size.width; x += spacing) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
@@ -1152,7 +1231,8 @@ class _OfflineGridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _OfflineGridPainter oldDelegate) =>
+      oldDelegate.gridColor != gridColor;
 }
 
 class _CompassNeedlePainter extends CustomPainter {
