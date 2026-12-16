@@ -2,6 +2,15 @@
 
 All notable safety, UX, firmware, navigation, security, and permission updates are tracked below by requirement ID.
 
+## v1.5.5 (Apple Optical Liquid Glass Refraction, Single-Window Launch & Tablet UX Overhaul)
+
+### What's New & Fixed Since v1.5.0
+- **Real Apple Optical Liquid Glass Shader (`apple_liquid_glass.frag`, `liquid_glass_renderer`):** Replaced CSS-style `BackdropFilter` blur and fake white/light-blue border strokes with a real cross-platform GLSL optical refraction shader (`LiquidGlassLens`, `GlassBackdropHost`). Features noticeable center lens dome magnification paired with `> 3×` stronger border and corner meniscus bending + delicate chromatic dispersion clamped safely to panel half-thickness.
+- **Live Map Pan, Zoom & Tile Backdrop Tracking:** Fixed static backdrop snapshots when dragging or zooming `FlutterMap` by binding `GlassBackdropRegistry.requestCapture` to `MapOptions.onMapReady`, `MapOptions.onPositionChanged`, `MapController.mapEventStream`, and trailing async tile-load settle timers.
+- **Single-Window Desktop Launch & Transparent Opening Experience (`main.cpp`, `win32_window.cpp`, `splash_screen.dart`):** Eliminated the separate `460×300` loading rectangle and second dark splash route. Desktop now opens directly into a centered `1280×760` window with a lightweight transparent Apple Liquid Glass launch capsule over the live map.
+- **Unified Theme Foundation & Anti-Slop Overhaul (`RivSweepTheme`, `T0.1–T0.7`):** Centralized all palette, typography (`Inter` & `JetBrains Mono` bundled offline), strict 5-color semantics, `45%` disabled style, `12 px` minimum label size, WCAG `>= 4.5:1` contrast, and High-Brightness Daylight outdoor mode.
+- **Full Tablet Panel, Modal, Safety & Privacy Refinement (`H1–P3`):** Added grouped `48 dp` floating map orbs with attribution & compass, 3-step Connection Modal stepper (`Join Wi-Fi` → `Identify boat` → `Connect`) gated by SSID, masked operator contact (`Operator contact set`) & hidden Wi-Fi passphrase excluded from CSV/SQLite logs, unified Firmware Downloads & `HOLD TO FLASH` sticky bar with live-read `Installed on boat` badge gating, side-by-side Drive Compass + Disarmed/Armed controls, and plain-English readiness & mission log entries.
+
 ## v1.5.0 (Safety Gating, Compass Fusion, 4"/7" Multi-Board Touch & Field Polish)
 
 ### Part A — Safety & Control Gating

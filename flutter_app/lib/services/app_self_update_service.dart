@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'github_release_service.dart';
 
 class AppSelfUpdateService {
-  static const String kAppInstalledVersion = '1.5.0';
+  static const String kAppInstalledVersion = '1.5.5';
   static const String kPendingUpdateVersionKey = 'pending_update_version';
   static const String kDismissedUpdateVersionKey = 'dismissed_app_update_version';
   static const int kMinInstallerBytes = 1000000;
