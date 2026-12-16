@@ -9,10 +9,11 @@ import '../providers/boat_provider.dart';
 import '../providers/mission_provider.dart';
 import '../services/demo_service.dart';
 import '../services/river_router_service.dart';
+import '../theme/rivsweep_theme.dart';
 import '../widgets/catamaran_marker.dart';
 import '../widgets/liquid_glass.dart';
 
-/// Dedicated 2-Click River-Only RTH Route Tester & Simulator Page.
+/// RTH Route Simulator Page.
 class RthRouteTestPage extends StatefulWidget {
   const RthRouteTestPage({super.key});
 
@@ -114,6 +115,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
 
   @override
   Widget build(BuildContext context) {
+    final p = RivSweepTheme.of(context);
     final boat = context.watch<BoatProvider>();
     final mission = context.watch<MissionProvider>();
     final screenSize = MediaQuery.of(context).size;
@@ -129,7 +131,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Container(
-        color: Colors.black.withOpacity(0.16),
+        color: p.canvasBg.withOpacity(0.28),
         child: SafeArea(
           child: Padding(
             padding: EdgeInsets.symmetric(
@@ -138,7 +140,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
             ),
             child: LiquidGlassLens(
               variant: LiquidGlassVariant.frostedSheet,
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(24),
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
@@ -147,27 +149,27 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                     children: [
                       LiquidGlassLens(
                         variant: LiquidGlassVariant.crystalOrb,
-                        width: 40,
-                        height: 40,
+                        width: 42,
+                        height: 42,
                         borderRadius: BorderRadius.circular(12),
-                        accentColor: LiquidGlassTheme.accentCyanNav,
-                        child: const Center(
-                          child: Icon(Icons.alt_route_rounded, color: LiquidGlassTheme.accentCyanNav, size: 20),
+                        accentColor: p.infoBlue,
+                        child: Center(
+                          child: Icon(Icons.alt_route_rounded, color: p.infoBlueText, size: 20),
                         ),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '2-CLICK RTH ROUTE TESTER',
-                              style: LiquidGlassTheme.appTitle,
+                              'RTH route simulator',
+                              style: p.titleScreen,
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
-                              'Tap twice on the river to generate & simulate ESP32 inner-bend routes',
-                              style: LiquidGlassTheme.body,
+                              'Tap twice on the river to simulate inner-bend return routes',
+                              style: p.secondary,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
@@ -176,40 +178,34 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                       const SizedBox(width: 8),
                       if (_homePoint != null || _boatPoint != null) ...[
                         LiquidGlassButton(
+                          height: 40,
                           onTap: _resetPoints,
                           borderRadius: BorderRadius.circular(12),
-                          borderColor: LiquidGlassTheme.accentAmberWarn.withOpacity(0.6),
+                          borderColor: p.warnAmber.withOpacity(0.65),
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.refresh_rounded, size: 15, color: LiquidGlassTheme.accentAmberWarn),
-                              SizedBox(width: 6),
-                              Text(
-                                'RESET POINTS',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: LiquidGlassTheme.accentAmberWarn,
-                                ),
-                              ),
+                              Icon(Icons.refresh_rounded, size: 16, color: p.warnAmberText),
+                              const SizedBox(width: 6),
+                              Text('Reset points', style: p.pill.copyWith(color: p.warnAmberText)),
                             ],
                           ),
                         ),
                         const SizedBox(width: 8),
                       ],
                       LiquidGlassOrb(
-                        size: 38,
+                        size: 48,
                         onTap: () => Navigator.of(context).pop(),
-                        tooltip: 'Close Route Tester',
-                        child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                        tooltip: 'Close RTH route simulator',
+                        child: Icon(Icons.close_rounded, color: p.textSecondary, size: 18),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
 
                   // Step Banner
-                  _buildStepBanner(),
+                  _buildStepBanner(p),
                   const SizedBox(height: 12),
 
                   // Responsive Map + ESP32 Payload Panel
@@ -218,16 +214,16 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(flex: 62, child: _buildMapCanvas(mission, initialCenter)),
+                              Expanded(flex: 62, child: _buildMapCanvas(p, mission, initialCenter)),
                               const SizedBox(width: 14),
-                              Expanded(flex: 38, child: _buildPayloadPanel(boat, mission, totalDist, jsonString)),
+                              Expanded(flex: 38, child: _buildPayloadPanel(p, boat, mission, totalDist, jsonString)),
                             ],
                           )
                         : Column(
                             children: [
-                              Expanded(flex: 52, child: _buildMapCanvas(mission, initialCenter)),
+                              Expanded(flex: 52, child: _buildMapCanvas(p, mission, initialCenter)),
                               const SizedBox(height: 10),
-                              Expanded(flex: 48, child: _buildPayloadPanel(boat, mission, totalDist, jsonString)),
+                              Expanded(flex: 48, child: _buildPayloadPanel(p, boat, mission, totalDist, jsonString)),
                             ],
                           ),
                   ),
@@ -240,22 +236,22 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
     );
   }
 
-  Widget _buildStepBanner() {
-    String stepText;
-    Color stepColor;
-    IconData stepIcon;
+  Widget _buildStepBanner(RivSweepPalette p) {
+    final String stepText;
+    final Color stepColor;
+    final IconData stepIcon;
 
     if (_homePoint == null) {
-      stepText = 'STEP 1: Tap anywhere on the river to set the STARTING (HOME) point';
-      stepColor = LiquidGlassTheme.accentCyanNav;
+      stepText = 'Step 1: Tap the river to place the home point';
+      stepColor = p.infoBlueText;
       stepIcon = Icons.home_work_rounded;
     } else if (_boatPoint == null) {
-      stepText = 'STEP 2: Tap a second spot on the river to set BOAT position & compute inner-bend route';
-      stepColor = LiquidGlassTheme.accentAmberWarn;
+      stepText = 'Step 2: Tap a second river point to place the boat and compute the return route';
+      stepColor = p.warnAmberText;
       stepIcon = Icons.directions_boat_rounded;
     } else {
-      stepText = 'ROUTE READY: Inspect ESP32 waypoints, Send to Boat, or Simulate on Main Map';
-      stepColor = LiquidGlassTheme.accentRiverOlive;
+      stepText = 'Route ready: inspect waypoints, sync to boat, or simulate on the map';
+      stepColor = p.safeGreenText;
       stepIcon = Icons.check_circle_outline_rounded;
     }
 
@@ -271,11 +267,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
           Expanded(
             child: Text(
               stepText,
-              style: TextStyle(
-                color: stepColor,
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
+              style: p.secondary.copyWith(color: stepColor, fontWeight: FontWeight.w500),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -284,7 +276,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
     );
   }
 
-  Widget _buildMapCanvas(MissionProvider mission, LatLng center) {
+  Widget _buildMapCanvas(RivSweepPalette p, MissionProvider mission, LatLng center) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: Stack(
@@ -292,12 +284,13 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
         children: [
           Positioned.fill(
             child: Container(
-              color: LiquidGlassTheme.glassCanvasBg,
+              color: p.offlineMapBg,
               child: FlutterMap(
                 mapController: _mapController,
                 options: MapOptions(
                   initialCenter: center,
                   initialZoom: 18.0,
+                  backgroundColor: p.offlineMapBg,
                   maxZoom: 20.0,
                   minZoom: 6.0,
                   onTap: (tapPosition, point) => _handleMapTap(point, mission),
@@ -313,12 +306,12 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                         Polyline(
                           points: _routePoints,
                           strokeWidth: 7.0,
-                          color: LiquidGlassTheme.accentCyanNav.withOpacity(0.22),
+                          color: p.infoBlue.withOpacity(0.24),
                         ),
                         Polyline(
                           points: _routePoints,
                           strokeWidth: 4.5,
-                          color: LiquidGlassTheme.accentCyanNav,
+                          color: p.infoBlue,
                         ),
                       ],
                     ),
@@ -354,16 +347,9 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                                 width: 8,
                                 height: 8,
                                 decoration: BoxDecoration(
-                                  color: LiquidGlassTheme.accentCyanNav,
+                                  color: p.infoBlue,
                                   shape: BoxShape.circle,
                                   border: Border.all(color: Colors.white, width: 1.5),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x6638BDF8),
-                                      blurRadius: 4,
-                                      spreadRadius: 1,
-                                    ),
-                                  ],
                                 ),
                               ),
                             ),
@@ -375,7 +361,6 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
             ),
           ),
 
-          // Floating Hint Pill
           Positioned(
             left: 12,
             bottom: 12,
@@ -383,10 +368,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
               variant: LiquidGlassVariant.crystalOrb,
               borderRadius: BorderRadius.circular(12),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: const Text(
-                'Interactive: Tap map to place / adjust points',
-                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-              ),
+              child: Text('Tap map to place or adjust points', style: p.mapLabel),
             ),
           ),
         ],
@@ -395,6 +377,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
   }
 
   Widget _buildPayloadPanel(
+    RivSweepPalette p,
     BoatProvider boat,
     MissionProvider mission,
     double totalDist,
@@ -410,19 +393,12 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Expanded(
-                child: Text(
-                  'ESP32 ROUTE PAYLOAD',
-                  style: LiquidGlassTheme.sectionHeader,
-                  overflow: TextOverflow.ellipsis,
-                ),
+              Expanded(
+                child: Text('ESP32 ROUTE PAYLOAD', style: p.sectionLabel, overflow: TextOverflow.ellipsis),
               ),
               Text(
-                '${_routePoints.length} WPs • ${totalDist.toStringAsFixed(1)}m',
-                style: LiquidGlassTheme.telemetryReadout.copyWith(
-                  color: LiquidGlassTheme.accentRiverOlive,
-                  fontSize: 12,
-                ),
+                '${_routePoints.length} WPs • ${totalDist.toStringAsFixed(1)} m',
+                style: p.telemetryValue.copyWith(color: p.safeGreenText),
               ),
             ],
           ),
@@ -433,7 +409,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                 ? Center(
                     child: Text(
                       'Tap twice on the river map to generate route waypoints.',
-                      style: LiquidGlassTheme.body.copyWith(color: LiquidGlassTheme.textMuted),
+                      style: p.secondary,
                       textAlign: TextAlign.center,
                     ),
                   )
@@ -443,29 +419,26 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                       final pt = _routePoints[idx];
                       final isFirst = idx == 0;
                       final isLast = idx == _routePoints.length - 1;
-                      final label = isFirst ? 'BOAT (START)' : (isLast ? 'HOME (END)' : 'WP $idx');
+                      final label = isFirst ? 'Boat (start)' : (isLast ? 'Home (end)' : 'WP $idx');
                       final color = isFirst
-                          ? LiquidGlassTheme.accentAmberWarn
-                          : (isLast ? LiquidGlassTheme.accentCyanNav : LiquidGlassTheme.textSecondary);
+                          ? p.warnAmberText
+                          : (isLast ? p.infoBlueText : p.textSecondary);
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 6),
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.05),
+                          color: p.neutralGreyFill,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.white.withOpacity(0.10)),
+                          border: Border.all(color: p.rimLightEdge),
                         ),
                         child: Row(
                           children: [
-                            Text(
-                              label,
-                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: color),
-                            ),
+                            Text(label, style: p.secondary.copyWith(color: color)),
                             const Spacer(),
                             Text(
                               '${pt.latitude.toStringAsFixed(6)}, ${pt.longitude.toStringAsFixed(6)}',
-                              style: LiquidGlassTheme.telemetryReadout.copyWith(fontSize: 11),
+                              style: p.logTime.copyWith(color: p.textPrimary),
                             ),
                           ],
                         ),
@@ -476,6 +449,7 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
           const SizedBox(height: 8),
 
           LiquidGlassButton(
+            height: 36,
             borderRadius: BorderRadius.circular(10),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             onTap: () => setState(() => _isJsonExpanded = !_isJsonExpanded),
@@ -485,16 +459,12 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                 Icon(
                   _isJsonExpanded ? Icons.expand_less : Icons.expand_more,
                   size: 16,
-                  color: LiquidGlassTheme.textSecondary,
+                  color: p.textSecondary,
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  _isJsonExpanded ? 'HIDE JSON COMMAND' : 'VIEW JSON PAYLOAD',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                    color: LiquidGlassTheme.textSecondary,
-                  ),
+                  _isJsonExpanded ? 'Hide JSON payload' : 'View JSON payload',
+                  style: p.secondary,
                 ),
               ],
             ),
@@ -506,18 +476,14 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
               width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.05),
+                color: p.neutralGreyFill,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.white.withOpacity(0.12)),
+                border: Border.all(color: p.rimLightEdge),
               ),
               child: SingleChildScrollView(
                 child: SelectableText(
                   jsonString,
-                  style: const TextStyle(
-                    color: LiquidGlassTheme.accentRiverOlive,
-                    fontFamily: 'monospace',
-                    fontSize: 10,
-                  ),
+                  style: p.logTime.copyWith(color: p.safeGreenText),
                 ),
               ),
             ),
@@ -530,8 +496,8 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                 child: LiquidGlassButton(
                   height: 46,
                   borderRadius: BorderRadius.circular(12),
-                  borderColor: _routePoints.length >= 2 ? LiquidGlassTheme.accentCyanNav : Colors.white12,
-                  backgroundColor: LiquidGlassTheme.accentCyanNav.withOpacity(0.20),
+                  borderColor: _routePoints.length >= 2 ? p.infoBlue : p.rimLightEdge,
+                  backgroundColor: p.infoBlueFill,
                   isDisabled: _routePoints.length < 2,
                   onTap: _routePoints.length >= 2
                       ? () {
@@ -543,23 +509,19 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                           boat.syncRthRoute(mission.rthSeq + 1, esp32Route);
                           LiquidGlassToast.show(
                             context,
-                            'Sent ${esp32Route.length} river waypoints to ESP32.',
+                            'Sent ${esp32Route.length} river waypoints to RivSweep',
                             icon: Icons.send_rounded,
-                            accentColor: LiquidGlassTheme.accentCyanNav,
+                            accentColor: p.infoBlue,
                           );
                         }
                       : null,
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.send_rounded, size: 15, color: LiquidGlassTheme.accentCyanNav),
-                      SizedBox(width: 5),
+                      Icon(Icons.send_rounded, size: 16, color: p.infoBlueText),
+                      const SizedBox(width: 6),
                       Flexible(
-                        child: Text(
-                          'SEND TO ESP32',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentCyanNav),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: Text('Send to boat', style: p.button, overflow: TextOverflow.ellipsis),
                       ),
                     ],
                   ),
@@ -570,8 +532,8 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                 child: LiquidGlassButton(
                   height: 46,
                   borderRadius: BorderRadius.circular(12),
-                  borderColor: _routePoints.length >= 2 ? LiquidGlassTheme.accentRiverOlive : Colors.white12,
-                  backgroundColor: LiquidGlassTheme.accentRiverOlive.withOpacity(0.24),
+                  borderColor: _routePoints.length >= 2 ? p.safeGreen : p.rimLightEdge,
+                  backgroundColor: p.safeGreenFill,
                   isDisabled: _routePoints.length < 2,
                   onTap: _routePoints.length >= 2
                       ? () {
@@ -586,23 +548,19 @@ class _RthRouteTestPageState extends State<RthRouteTestPage> {
                           Navigator.of(context).pop();
                           LiquidGlassToast.show(
                             context,
-                            'Simulating RTH route with live Green/Amber progress on main map.',
+                            'Simulating RTH route on main map',
                             icon: Icons.play_arrow_rounded,
-                            accentColor: LiquidGlassTheme.accentRiverOlive,
+                            accentColor: p.safeGreen,
                           );
                         }
                       : null,
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.play_arrow_rounded, size: 17, color: LiquidGlassTheme.accentRiverOlive),
-                      SizedBox(width: 4),
+                      Icon(Icons.play_arrow_rounded, size: 18, color: p.safeGreenText),
+                      const SizedBox(width: 6),
                       Flexible(
-                        child: Text(
-                          'SIMULATE ON MAP',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: LiquidGlassTheme.accentRiverOlive),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: Text('Simulate on map', style: p.button, overflow: TextOverflow.ellipsis),
                       ),
                     ],
                   ),

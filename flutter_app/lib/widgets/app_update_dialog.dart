@@ -279,7 +279,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                           const SizedBox(height: 14),
                         ],
 
-                        const Text('AVAILABLE PACKAGES & FORMATS:', style: LiquidGlassTheme.sectionHeader),
+                        const Text('INSTALLER PACKAGES', style: LiquidGlassTheme.sectionHeader),
                         const SizedBox(height: 8),
 
                         _buildFormatTile(
@@ -420,11 +420,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                             Flexible(
                               child: Text(
                                 isCurrentAndroid
-                                    ? '1-CLICK DOWNLOAD & INSTALL v${rel.cleanVersion}'
+                                    ? 'Download & install v${rel.cleanVersion}'
                                     : (isCurrentWindows
-                                        ? 'UPDATE THIS PC NOW (v${rel.cleanVersion})'
-                                        : 'UPDATE APP NOW (v${rel.cleanVersion})'),
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
+                                        ? 'Update this PC to v${rel.cleanVersion}'
+                                        : 'Update app to v${rel.cleanVersion}'),
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -473,7 +473,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                               child: const Center(
                                 child: Text(
                                   'Later',
-                                  style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 11.5, fontWeight: FontWeight.w700),
+                                  style: TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 13, fontWeight: FontWeight.w600),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -532,18 +532,18 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                     if (sizeText.isNotEmpty)
                       Text(
                         sizeText,
-                        style: const TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 10, fontFamily: 'monospace'),
+                        style: const TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 12, fontFamily: 'JetBrainsMono'),
                       ),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
                   fileName,
-                  style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontFamily: 'monospace'),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12, fontFamily: 'JetBrainsMono'),
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
-                Text(desc, style: const TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 10)),
+                Text(desc, style: const TextStyle(color: LiquidGlassTheme.textMuted, fontSize: 12)),
               ],
             ),
           ),

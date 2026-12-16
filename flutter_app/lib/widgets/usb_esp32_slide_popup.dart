@@ -599,8 +599,8 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           color: curTarget == entry.$1 ? Colors.white : LiquidGlassTheme.textSecondary,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
@@ -656,7 +656,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                   fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -677,7 +677,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
                           Expanded(
                             child: Text(
                               _stepText,
-                              style: LiquidGlassTheme.body.copyWith(color: Colors.white, fontSize: 11.5),
+                              style: LiquidGlassTheme.body.copyWith(color: Colors.white, fontSize: 12.5),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -862,7 +862,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
                 onTap: () => setState(() => _showRollbackPicker = false),
                 child: const Text(
                   'BACK',
-                  style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -982,7 +982,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
               ),
               Text(
                 'KEEP SETTINGS',
-                style: TextStyle(color: LiquidGlassTheme.accentCyanNav, fontSize: 9.5, fontWeight: FontWeight.w700),
+                style: TextStyle(color: LiquidGlassTheme.accentCyanNav, fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -1015,7 +1015,7 @@ class _UsbEsp32SlidePopupState extends State<UsbEsp32SlidePopup>
               ),
               Text(
                 'CLEAN 0x0',
-                style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontSize: 9.5, fontWeight: FontWeight.w700),
+                style: TextStyle(color: LiquidGlassTheme.accentRiverOlive, fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ],
           ),
