@@ -54,6 +54,7 @@ class BoatProvider extends ChangeNotifier {
 
   // Safety, Telemetry Freshness, ARM & Dead-Man Watchdogs (Parts A1, A2, A3, B1, B5)
   bool _hasReceivedLiveTelemetry = false;
+  bool _hasLiveFirmwareRead = false;
   DateTime? _lastTelemetryAt;
   bool _isArmed = false;
   DateTime? _lastArmedActivityAt;
@@ -185,6 +186,9 @@ class BoatProvider extends ChangeNotifier {
   bool get isTelemetryFresh =>
       _lastTelemetryAt != null && _clock().difference(_lastTelemetryAt!).inMilliseconds < kTelemetryFreshMaxMs;
   bool get hasReceivedTelemetry => _hasReceivedLiveTelemetry;
+  bool get hasLiveFirmwareRead => !_isDemoMode && _hasLiveFirmwareRead && (isConnected || isUsbConnected);
+  String? get installedFirmwareVersion =>
+      hasLiveFirmwareRead && _telemetry.fwVer.trim().isNotEmpty ? _telemetry.fwVer.trim() : null;
   bool get hasLiveFeed => (_isDemoMode || isConnected || isUsbConnected) && isTelemetryFresh;
   bool get areDriveControlsEnabled => hasLiveFeed;
   bool get isArmed => _isArmed && hasLiveFeed;
@@ -228,6 +232,7 @@ class BoatProvider extends ChangeNotifier {
     if (_isArmed) return 'Disarm motors first';
     if (_telemetry.speed >= 0.25) return 'Stop boat before testing';
     if (_telemetry.mode == 'RTH') return 'Cancel active RTH first';
+    if (_telemetry.mode == 'STOP') return 'Clear E-STOP before testing';
     return null;
   }
 
@@ -714,6 +719,7 @@ class BoatProvider extends ChangeNotifier {
       ws.disconnect();
       BoatSerialService.instance.close();
       _isUsbConnected = false;
+      _hasLiveFirmwareRead = false;
       _isOneClickConnecting = false;
       _connectionError = null;
       notifyListeners();
@@ -964,6 +970,9 @@ class BoatProvider extends ChangeNotifier {
     _hasReceivedLiveTelemetry = true;
     _lastTelemetryAt = now;
     _connectionError = null;
+    if (!_isDemoMode && data.fwVer.trim().isNotEmpty) {
+      _hasLiveFirmwareRead = true;
+    }
     if (!_isDemoMode && _connectionStatus != ConnectionStatus.connected && (isConnected || isUsbConnected)) {
       _connectionStatus = ConnectionStatus.connected;
     }
@@ -1324,6 +1333,7 @@ class BoatProvider extends ChangeNotifier {
     required ConnectionStatus status,
     TelemetryData? telemetry,
     DateTime? lastTelemetryAt,
+    bool? hasLiveFirmwareRead,
   }) {
     _connectionStatus = status;
     if (telemetry != null) {
@@ -1335,6 +1345,11 @@ class BoatProvider extends ChangeNotifier {
     } else if (status == ConnectionStatus.disconnected) {
       _hasReceivedLiveTelemetry = false;
       _lastTelemetryAt = null;
+    }
+    if (hasLiveFirmwareRead != null) {
+      _hasLiveFirmwareRead = hasLiveFirmwareRead;
+    } else if (status == ConnectionStatus.disconnected || status == ConnectionStatus.lost) {
+      _hasLiveFirmwareRead = false;
     }
     if (!hasLiveFeed && _isArmed) {
       _isArmed = false;

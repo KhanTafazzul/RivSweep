@@ -7,7 +7,7 @@ import 'providers/boat_provider.dart';
 import 'providers/mission_provider.dart';
 import 'screens/splash_screen.dart';
 import 'services/database_service.dart';
-import 'widgets/liquid_glass.dart';
+import 'theme/rivsweep_theme.dart';
 import 'widgets/usb_esp32_slide_popup.dart';
 
 void main() {
@@ -38,43 +38,37 @@ void main() {
   };
 
   ErrorWidget.builder = (FlutterErrorDetails details) {
+    const p = RivSweepPalette.dark;
     return Material(
-      color: LiquidGlassTheme.glassCanvasBg,
+      color: p.canvasBg,
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 600, maxHeight: 400),
-          margin: const EdgeInsets.all(24),
-          padding: const EdgeInsets.all(20),
+          margin: const EdgeInsets.all(RivSweepTheme.space24),
+          padding: const EdgeInsets.all(RivSweepTheme.space20),
           decoration: BoxDecoration(
-            color: const Color(0x520C121A),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: LiquidGlassTheme.accentCoralDanger.withOpacity(0.55), width: 1.3),
-            boxShadow: const [
-              BoxShadow(color: Colors.black54, blurRadius: 24, offset: Offset(0, 10)),
-            ],
+            color: p.panelSurface,
+            borderRadius: RivSweepTheme.borderPanel,
+            border: Border.all(color: p.faultRed, width: 1.0),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.warning_amber_rounded, color: LiquidGlassTheme.accentCoralDanger, size: 26),
-                  SizedBox(width: 10),
+                  Icon(Icons.warning_amber_rounded, color: p.faultRed, size: 24),
+                  const SizedBox(width: RivSweepTheme.space12),
                   Expanded(
                     child: Text(
-                      'RivSweep UI Render Notice',
-                      style: TextStyle(
-                        color: LiquidGlassTheme.accentCoralDanger,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      'RivSweep render notice',
+                      style: p.titleScreen.copyWith(color: p.faultRed),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: RivSweepTheme.space12),
               Expanded(
                 child: SingleChildScrollView(
                   child: Column(
@@ -82,20 +76,12 @@ void main() {
                     children: [
                       SelectableText(
                         details.exceptionAsString(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontFamily: 'monospace',
-                        ),
+                        style: p.technical.copyWith(color: p.textPrimary),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: RivSweepTheme.space12),
                       SelectableText(
                         details.stack?.toString() ?? '',
-                        style: const TextStyle(
-                          color: LiquidGlassTheme.textMuted,
-                          fontSize: 10,
-                          fontFamily: 'monospace',
-                        ),
+                        style: p.secondary.copyWith(fontFamily: RivSweepTheme.monoFont),
                       ),
                     ],
                   ),
@@ -123,47 +109,48 @@ class RiverBoatApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => BoatProvider()),
         ChangeNotifierProvider(create: (_) => MissionProvider()),
       ],
-      child: MaterialApp(
-        title: 'RivSweep GCS',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor: LiquidGlassTheme.glassCanvasBg,
-          primaryColor: LiquidGlassTheme.accentRiverOlive,
-          colorScheme: const ColorScheme.dark(
-            primary: LiquidGlassTheme.accentRiverOlive,
-            secondary: LiquidGlassTheme.accentCyanNav,
-            surface: Color(0xFF0C121A),
-            error: LiquidGlassTheme.accentCoralDanger,
-          ),
-          fontFamily: 'Roboto',
-        ),
-        builder: (context, child) {
-          return AnnotatedRegion<SystemUiOverlayStyle>(
-            value: const SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: Brightness.light,
-              statusBarBrightness: Brightness.dark,
-              systemNavigationBarColor: Colors.transparent,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarIconBrightness: Brightness.light,
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (child != null) child,
-                Overlay(
-                  initialEntries: [
-                    OverlayEntry(
-                      builder: (_) => const UsbEsp32SlidePopup(),
-                    ),
-                  ],
-                ),
-              ],
+      child: Builder(
+        builder: (ctx) {
+          final highBrightness = ctx.watch<MissionProvider>().highBrightnessMode;
+          final palette = RivSweepTheme.paletteFor(highBrightness: highBrightness);
+          return RivSweepThemeScope(
+            palette: palette,
+            child: MaterialApp(
+              title: 'RivSweep GCS',
+              debugShowCheckedModeBanner: false,
+              theme: RivSweepTheme.buildThemeData(highBrightness: highBrightness),
+              builder: (context, child) {
+                return AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness:
+                        highBrightness ? Brightness.dark : Brightness.light,
+                    statusBarBrightness:
+                        highBrightness ? Brightness.light : Brightness.dark,
+                    systemNavigationBarColor: Colors.transparent,
+                    systemNavigationBarDividerColor: Colors.transparent,
+                    systemNavigationBarIconBrightness:
+                        highBrightness ? Brightness.dark : Brightness.light,
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (child != null) child,
+                      Overlay(
+                        initialEntries: [
+                          OverlayEntry(
+                            builder: (_) => const UsbEsp32SlidePopup(),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+              home: const LiquidGlassSplashScreen(),
             ),
           );
         },
-        home: const LiquidGlassSplashScreen(),
       ),
     );
   }

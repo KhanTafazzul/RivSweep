@@ -33,6 +33,11 @@ enum MapStyleMode {
   satellite,
 }
 
+enum CoveragePatternMode {
+  boustrophedon,
+  perimeter,
+}
+
 class MissionProvider extends ChangeNotifier {
   MapInteractionMode _interactionMode = MapInteractionMode.none;
   MissionStatus _missionStatus = MissionStatus.idle;
@@ -50,9 +55,11 @@ class MissionProvider extends ChangeNotifier {
   bool _geofenceBreached = false;
   bool _geofenceArmed = true;
 
-  // Catamaran Hull & Conveyor Belt Swath Width (Meters)
+  // Catamaran Hull & Conveyor Belt Swath Width (Meters) & Coverage Pattern
   double _boatWidthMeters = 0.85;
   double get boatWidthMeters => _boatWidthMeters;
+  CoveragePatternMode _coveragePattern = CoveragePatternMode.boustrophedon;
+  CoveragePatternMode get coveragePattern => _coveragePattern;
 
   MissionProvider() {
     _loadSavedSettings();
@@ -108,6 +115,17 @@ class MissionProvider extends ChangeNotifier {
       if (savedCompassAlways != null) {
         _alwaysShowCompass = savedCompassAlways == 'true';
       }
+      final savedHighBrightness = await db.getSetting('high_brightness_mode');
+      if (savedHighBrightness != null) {
+        _highBrightnessMode = savedHighBrightness == 'true';
+      }
+      final savedPattern = await db.getSetting('coverage_pattern');
+      if (savedPattern != null) {
+        final idx = int.tryParse(savedPattern);
+        if (idx != null && idx >= 0 && idx < CoveragePatternMode.values.length) {
+          _coveragePattern = CoveragePatternMode.values[idx];
+        }
+      }
       final savedPoly = await db.getSetting('geofence_polygon');
       if (savedPoly != null && savedPoly.isNotEmpty) {
         final decoded = jsonDecode(savedPoly);
@@ -146,6 +164,13 @@ class MissionProvider extends ChangeNotifier {
     }
   }
 
+  void setCoveragePattern(CoveragePatternMode pattern) {
+    if (_coveragePattern == pattern) return;
+    _coveragePattern = pattern;
+    DatabaseService.instance.saveSetting('coverage_pattern', pattern.index.toString());
+    notifyListeners();
+  }
+
   Future<bool> detectRiverAroundBoat(BoatProvider boat) async {
     final center = boat.hasLiveFeed ? LatLng(boat.telemetry.lat, boat.telemetry.lng) : kDefaultRiverCenter;
     final poly = await RiverRouterService.detectRiverAround(center);
@@ -167,6 +192,7 @@ class MissionProvider extends ChangeNotifier {
   bool _followBoat = true;
   bool _alwaysShowCompass = true;
   bool _lockMapToHeading = false;
+  bool _highBrightnessMode = false;
 
   // Map Layers Visibility
   bool _showHeatmap = true;
@@ -210,6 +236,7 @@ class MissionProvider extends ChangeNotifier {
   bool get followBoat => _followBoat;
   bool get alwaysShowCompass => _alwaysShowCompass;
   bool get lockMapToHeading => _lockMapToHeading;
+  bool get highBrightnessMode => _highBrightnessMode;
   bool get isDrawing =>
       _interactionMode == MapInteractionMode.drawGridPolygon ||
       _interactionMode == MapInteractionMode.drawGeofencePolygon;
@@ -292,6 +319,15 @@ class MissionProvider extends ChangeNotifier {
     DatabaseService.instance.saveSetting('always_show_compass', always.toString());
     notifyListeners();
   }
+
+  void setHighBrightnessMode(bool enabled) {
+    if (_highBrightnessMode == enabled) return;
+    _highBrightnessMode = enabled;
+    DatabaseService.instance.saveSetting('high_brightness_mode', enabled.toString());
+    notifyListeners();
+  }
+
+  void toggleHighBrightnessMode() => setHighBrightnessMode(!_highBrightnessMode);
 
   void toggleLockMapToHeading([bool? locked]) {
     _lockMapToHeading = locked ?? !_lockMapToHeading;
