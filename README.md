@@ -102,6 +102,21 @@
 
 ---
 
+### 📚 Complete Documentation (`docs/`)
+
+| Guide | Who It Is For | Summary |
+| :--- | :--- | :--- |
+| **[Documentation Hub](docs/README.md)** | Everyone | Full guide index & quick navigation by task |
+| **[Operator User Manual](docs/USER_MANUAL.md)** | Boat Operators | Step-by-step connection, ARM/disarm, Drive, Mission, Logs & emergency recovery |
+| **[How Everything Works](docs/HOW_IT_WORKS.md)** | Engineers & Reviewers | Split-brain architecture, connection FSM, A*/Theta* routing, WMM2025 heading, dual failsafes & shader pipeline |
+| **[Firmware Editions Comparison](docs/FIRMWARE_EDITIONS.md)** | Builders & Buyers | Exact differences between Standard ESP32, 4" Touch Display (`5` profiles), and 7" Touch Display builds |
+| **[USB Auto-Flashing & OTA Guide](docs/FLASHING_AND_OTA_GUIDE.md)** | Installers & Field Techs | Plug-and-play USB `esptool v5` popup, wireless `/ota` updates, offline cache & rollback |
+| **[Hardware Wiring & GPIO Reference](docs/HARDWARE_WIRING.md)** | Hardware Builders | Chip-by-chip pinouts (ESP32 / S3 / C3 / S2 / C6), BTS7960, sensors, battery divider & display wiring |
+| **[Troubleshooting & Recovery](docs/TROUBLESHOOTING.md)** | Field Support | Diagnostic playbooks for USB detection, phantom sensor alerts, black display, Wi-Fi join & OTA |
+| **[Security Cipher Decision](docs/SECURITY_CIPHER_DECISION.md)** | Security Reviewers | AES-256-CBC analysis and AES-256-GCM migration plan |
+
+---
+
 ## 1. System Overview & Architecture
 
 RivSweep is a complete, offline-first autonomous river-cleaning catamaran ecosystem designed to operate in challenging waterway environments without requiring cellular coverage or cloud infrastructure. The system utilizes a **Split-Brain Architectural Division** between the ESP32 real-time hardware controller and the cross-platform Flutter Ground Control Station (GCS).
@@ -127,7 +142,7 @@ RivSweep is a complete, offline-first autonomous river-cleaning catamaran ecosys
 | Layer | Host | Exact Responsibilities |
 | :--- | :--- | :--- |
 | **Hardware Reflexes & Failsafes** | **ESP32 Controller** (`esp32_firmware/`) | FreeRTOS execution across ESP32 / S3 / C3 / S2 / C6 (plus 4"/7" LovyanGFX touch panels); 20 kHz ultrasonic motor PWM; hardware presence/noise verification (`sensors.h`) for NEO-6M GPS, MPU-6050 6-DOF IMU, analog Turbidity, 100k/20k battery divider, LDR twilight sensor, and 10k NTC heatsink thermistor; GCS-enforced ARM + `500 ms` dead-man failsafe paired with `5000 ms` ESP32 heartbeat timeout; PID heading-hold; motor trim balancing; >70°C thermal throttling; auto-headlights & brake lights; PID jam-clearing auto-reverse; 3.0m parking anchor; 30s signal-loss loiter; and Two-Stage Offline Recovery (`BRIDGE_30S` + `RIVER_ROUTE`). |
-| **Mission Brain & Visual UI** | **RivSweep GCS** (`flutter_app/`) | 100% full-bleed edge-to-edge interactive river map (`flutter_map` v8) with offline river silhouette fallback; Water-Droplet Apple Liquid Glass (`LiquidGlassLens`, `sigma: 6`/`12`); 3-tier responsive shell (`DRIVE \| MISSION \| LOGS \| FIRMWARE`); SSID-gated Boat Wi-Fi link & USB `BoardDetectorService`; WMM2025 compass/heading fusion (`CompassHeadingMath`); operator device GPS tracking; 100m safety envelope toggle; 2.0m A* + 1.0m Theta* `<= 28` WP river routing; `0.85m` coverage pattern sweep; virtual geofence; turbidity heatmap; river flow vectors; PNR battery ring; and SQLite + operator audit log + CSV export. |
+| **Mission Brain & Visual UI** | **RivSweep GCS** (`flutter_app/`) | 100% full-bleed edge-to-edge interactive river map (`flutter_map` v8) with offline river silhouette fallback; Water-Droplet Apple Liquid Glass (`LiquidGlassLens`, `apple_liquid_glass.frag` optical refraction + `RivSweepTheme`); 3-tier responsive shell (`DRIVE \| MISSION \| LOGS \| FIRMWARE`); SSID-gated Boat Wi-Fi link & USB `BoardDetectorService`; WMM2025 compass/heading fusion (`CompassHeadingMath`); operator device GPS tracking; 100m safety envelope toggle; 2.0m A* + 1.0m Theta* `<= 28` WP river routing; `0.85m` coverage pattern sweep; virtual geofence; turbidity heatmap; river flow vectors; PNR battery ring; and SQLite + operator audit log + CSV export. |
 
 ---
 
@@ -139,6 +154,13 @@ RivSweep is a complete, offline-first autonomous river-cleaning catamaran ecosys
 ├── CHANGELOG.md                               # Versioned release notes & fix ID log (Parts A-H)
 ├── CONTRIBUTING.md                            # Contribution workflow, hardware safety & code rules
 ├── docs/
+│   ├── README.md                              # Documentation hub & quick navigation index
+│   ├── USER_MANUAL.md                         # Operator manual (Drive, Mission, Logs, Firmware, Emergency)
+│   ├── HOW_IT_WORKS.md                        # End-to-end architecture, routing, safety & shader internals
+│   ├── FIRMWARE_EDITIONS.md                   # Standard ESP32 vs 4" Touch vs 7" Touch comparison
+│   ├── FLASHING_AND_OTA_GUIDE.md              # USB auto-detect, esptool v5 popup, Wi-Fi OTA & rollbacks
+│   ├── HARDWARE_WIRING.md                     # Chip-by-chip GPIO pinouts, BTS7960, sensors & displays
+│   ├── TROUBLESHOOTING.md                     # Field diagnostics & recovery playbooks
 │   └── SECURITY_CIPHER_DECISION.md            # AES-256-CBC -> AES-256-GCM cipher roadmap
 ├── design/
 │   └── logos/                                 # Vector assets, audit reports & app icon masters
